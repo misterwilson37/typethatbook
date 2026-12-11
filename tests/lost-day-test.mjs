@@ -196,5 +196,27 @@ console.log('\nF — two copies of School (12-10)');
     eq('F4 (why the base matters: without it the saved 19 s count twice)', A2.secondsSchool, 763);
 }
 
+console.log('\nG — a restored PAST day reaches the student (171d)');
+{
+    const { watchAccount } = await import('../day-wipe.js');
+    const uid = 'kid-g', TODAY = '2026-12-11';
+    const run = async (data) => {
+        localStorage.setItem('ttbDayCache:' + uid, '{"stale":true}');
+        localStorage.removeItem('ttbLogsAck:' + uid);
+        let reloaded = false;
+        const w = watchAccount({ db: {}, doc: () => ({}), uid, today: () => TODAY,
+            onReload: () => { reloaded = true; },
+            onSnapshot: (_ref, cb) => { setTimeout(() => cb({ exists: () => true, data: () => data, metadata: {} }), 0); return () => {}; } });
+        await w.ready;
+        return { cache: localStorage.getItem('ttbDayCache:' + uid), reloaded };
+    };
+    const past = await run({ logsChangedAt: 5000, logsChangedDay: '2026-12-01' });
+    eq('G1 ⭐ a teacher change to 12-01 drops the cached closed days before the week is read', past.cache, null);
+    eq('G2 and nothing reloads (no unsaved work is touched)', past.reloaded, false);
+    eq('G3 the stamp is acknowledged, so it acts once', Number(localStorage.getItem('ttbLogsAck:' + uid)), 5000);
+    const none = await run({});
+    eq('G4 no stamp, the cache stays', none.cache, '{"stale":true}');
+}
+
 console.log(`\n${pass} passing, ${fail} failing.`);
 process.exit(fail ? 1 : 0);

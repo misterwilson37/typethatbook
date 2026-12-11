@@ -35,6 +35,11 @@ were filed under, and that stamp comes from a value cached on the student's devi
 filed under no class or an old one. Those days were never listed. It now looks up each loaded day by
 student. Also: a day of only Arcade no longer shows ⏸ idle (Arcade banks seconds but no characters).
 
+**A restored day now reaches the student's own screen (171d).** Each browser keeps a copy of a
+student's older days to save reads, and a teacher change to a PAST day only cleared it at
+midnight — so after a restore the student still saw the old minutes. The account listener (which
+runs before the week is read) now drops that copy when a past day changes (`day-wipe.js` v1.3.0).
+
 **Cleaning up the past weeks — Teach → Classes → Find lost minutes** (`teach.js` v0.5.0,
 `lost-minutes.js` v1.0.0). Uses the days the class view already loaded, counts the class's run
 records first and says how many reads it will cost, then lists every past day whose Library or

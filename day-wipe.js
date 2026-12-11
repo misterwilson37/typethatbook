@@ -1,4 +1,10 @@
-// day-wipe.js v1.2.0 — Round 164. "WIPE TODAY", AND THE OPEN TAB THAT HEARS IT.
+// day-wipe.js v1.3.0 — Round 164.
+//
+// v1.3.0 — Round 171d: a teacher change to a PAST day (Find lost minutes, Set day time, a deleted
+//          run) now reaches the student's own week total. Only a change to TODAY used to act;
+//          a past one waited for the per-browser closed-day cache to expire at midnight, so the
+//          student kept seeing the old minutes. The listener — which runs before the week is
+//          read — now drops that cache. Nothing reloads and no unsaved work is touched. "WIPE TODAY", AND THE OPEN TAB THAT HEARS IT.
 //
 // v1.2.0 — Round 168: a third signal, `progressChangedAt` — a teacher changed this student's
 //          LESSON records (deleted a run, cleared mastery). An open tab drops its copy of lesson
@@ -46,9 +52,9 @@
 // import savesLocked() — refuse to write. Without it, the reload's own pagehide
 // flush would put the wiped minutes straight back.
 
-import { ackTeacherChange, LOGS_CHANGED_FIELD } from './daylog.js';
+import { ackTeacherChange, LOGS_CHANGED_FIELD, clearDayCache, invalidateWeek } from './daylog.js';
 
-export const DAY_WIPE_VERSION = '1.2.0';
+export const DAY_WIPE_VERSION = '1.3.0';
 
 // ─── The save lock ───────────────────────────────────────────────────────────
 let _locked = false;
@@ -207,6 +213,15 @@ export function watchAccount({ db, doc, onSnapshot, uid, today, onReload, onData
     const handle = (snap) => {
         const data = snap && snap.exists && snap.exists() ? snap.data() : null;
         if (onData) { try { onData(data); } catch (e) { console.warn('[wipe] onData', e); } }
+        // ⭐ Round 171d — a teacher changed a PAST day: forget this browser's copy of closed days
+        // (daylog.js closed-day cache) so the next week read fetches them. Today's own stamp is
+        // handled below by accountAction() (it reloads); this one only clears and acknowledges.
+        try {
+            const lm = msOf(data && data[LOGS_CHANGED_FIELD]);
+            if (lm && lm > _logsAck(uid) && data.logsChangedDay && data.logsChangedDay !== today()) {
+                clearDayCache(uid); invalidateWeek(uid); ackTeacherChange(uid, lm);
+            }
+        } catch (e) { console.warn('[wipe] past-day change', e); }
         let act = accountAction(data, uid, today());
         const wasFirst = first;
         first = false;
