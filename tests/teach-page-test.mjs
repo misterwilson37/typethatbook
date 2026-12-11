@@ -188,7 +188,8 @@ check(!csv2.some(l => /Not mine/.test(l)), 'no class that is not mine');
   await page.evaluate((P) => {
     window.__store.set(`typing_logs/a_${P}`, { uid: 'a', date: P, classId: 'c1', schoolId: 's1', displayName: 'Ann Able',
       secondsLibrary: 0, charsLibrary: 0, mistakesLibrary: 0, secondsSchool: 60, charsSchool: 90, mistakesSchool: 1 });
-    window.__store.set('typing_sessions/lost1', { uid: 'a', date: P, classId: 'c1', schoolId: 's1', source: 'library', bookId: 'alice1',
+    // ⚠️ 171c — filed under NO class (a stale device cache), as Jake's second student's were.
+    window.__store.set('typing_sessions/lost1', { uid: 'a', date: P, classId: '', schoolId: '', source: 'library', bookId: 'alice1',
       sprints: [{ at: P + 'T13:32:00', seconds: 32, chars: 101, mistakes: 7 }, { at: P + 'T13:37:00', seconds: 248, chars: 723, mistakes: 30 },
                 { at: P + 'T13:45:00', seconds: 496, chars: 1530, mistakes: 115 }] });
     window.__writes.length = 0;
@@ -200,7 +201,7 @@ check(!csv2.some(l => /Not mine/.test(l)), 'no class that is not mine');
   page.once('dialog', d => { asked = d.message(); d.accept(); });
   await page.click('#class-lost');
   await page.waitForSelector('#lost-restore');
-  check(/reads 1 run record/.test(asked), 'Find lost minutes says what it will read before reading it (' + asked.split('\n').pop().slice(0, 40) + '…)');
+  check(/checks 2 student-days/.test(asked) && /about 2 reads/.test(asked), 'Find lost minutes says what it will read before reading it');
   const lostText = await page.innerText('#class-lost-out tbody');
   check((await page.$$('#class-lost-out tbody tr')).length === 1 && /Ann Able/.test(lostText) && /0m 0s/.test(lostText) && /12m 56s/.test(lostText),
         'the zeroed Library day is listed: 0m 0s on record, 12m 56s in its runs');

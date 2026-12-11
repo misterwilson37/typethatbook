@@ -30,6 +30,11 @@ refuses that save; the refused copy then re-reads and adds only what it counted 
 save (`daylog.js` `pickDayKeys()` and the `base` argument of `reseedFromRead()`), so neither copy's
 minutes are lost. Arcade does the same on a refused save.
 
+**Find lost minutes missed some days (171c).** It looked for a class's runs by the class they
+were filed under, and that stamp comes from a value cached on the student's device — so a run can be
+filed under no class or an old one. Those days were never listed. It now looks up each loaded day by
+student. Also: a day of only Arcade no longer shows ⏸ idle (Arcade banks seconds but no characters).
+
 **Cleaning up the past weeks — Teach → Classes → Find lost minutes** (`teach.js` v0.5.0,
 `lost-minutes.js` v1.0.0). Uses the days the class view already loaded, counts the class's run
 records first and says how many reads it will cost, then lists every past day whose Library or

@@ -138,6 +138,10 @@ console.log('\nF — teach.js');
     const rest = fn('restoreLost');
     eq('F3 ⚠️ re-reads each day before writing it', rest.indexOf('getDoc(ref)') >= 0 && rest.indexOf('getDoc(ref)') < rest.indexOf('updateDoc(ref'), true);
     eq('F4 writes only through restorePatch()', /updateDoc\(ref, restorePatch\(/.test(rest), true);
+    eq('F5 ⚠️ 171c runs are read by STUDENT and day, never only by the class stamp',
+       /where\('uid', '==', uid\), where\('date', '==', date\)/.test(find) && !/sessions\.push/.test(find), true);
+    eq('F6 171c Arcade seconds are left out of the idle flag, both places',
+       (src.match(/idleSuspect\((\w)\.seconds - \(\1\.arcade \|\| 0\)/g) || []).length, 2);
 }
 
 console.log(`\n${pass} passing, ${fail} failing.`);

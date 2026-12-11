@@ -1,3 +1,5 @@
+// teach.js v0.5.1 — Round 171c: Find lost minutes looks runs up by student and day (a run's class
+// stamp can be empty or stale, and those days were missed); Arcade time no longer trips ⏸ idle.
 // teach.js v0.5.0 — Round 171: FIND LOST MINUTES on the class view — days whose recorded time is
 // a minute or more below their own runs (the mark of a tab that saved without reading the day),
 // counted before read, listed for review, restored raise-only. lost-minutes.js.
@@ -49,7 +51,7 @@ import { formatTime, datesInRange, rangePreset, dayRow, idleSuspect, rollUp, toC
 import { isTombstone } from './day-wipe.js';
 import { findLostDays, restorePatch, MIN_GAP_SECONDS } from './lost-minutes.js';
 
-export const TEACH_VERSION = '0.5.0';
+export const TEACH_VERSION = '0.5.1';
 
 const FS = { collection, getDocs, query, where, doc, getDoc, setDoc, updateDoc, deleteDoc,
              deleteField, serverTimestamp };
@@ -342,7 +344,8 @@ function whereText(r) {
 // "mashing" is an error rate of half or more — Reports' ERR_HIGH line.
 function flagsFor(r) {
     let h = '';
-    if (idleSuspect(r.seconds, r.chars)) h += '<span class="flag warn" title="Time credited with almost no typing — possibly a held key">⏸ idle</span>';
+    // Round 171c — Arcade banks seconds but no characters, so it is left out of the idle test.
+    if (idleSuspect(r.seconds - (r.arcade || 0), r.chars)) h += '<span class="flag warn" title="Time credited with almost no typing — possibly a held key">⏸ idle</span>';
     const errRate = (r.chars + r.mistakes) > 0 ? r.mistakes / (r.chars + r.mistakes) : 0;
     if (r.chars + r.mistakes >= 50 && errRate >= 0.5) h += '<span class="flag bad" title="Half or more of their keys were wrong">mashing</span>';
     else if (r.chars + r.mistakes >= 50 && errRate >= 0.3) h += '<span class="flag notice" title="A high error rate — worth a look">errors</span>';
@@ -524,7 +527,7 @@ function renderClassTable() {
             <td>${studentLink(r.uid, r.name)}</td><td class="src">${esc(r.email)}</td>
             <td class="num">${formatTime(r.seconds)}</td><td class="num">${r.chars.toLocaleString()}</td>
             <td class="num">${r.wpm}</td><td class="num">${r.accuracy}%</td>
-            <td class="num">${r.days}${r.dailyLogs.some(l => idleSuspect(l.seconds, l.chars)) ? ' <span class="flag warn" title="At least one day with time and almost no typing">⏸</span>' : ''}</td>
+            <td class="num">${r.days}${r.dailyLogs.some(l => idleSuspect(l.seconds - (l.arcade || 0), l.chars)) ? ' <span class="flag warn" title="At least one day with time and almost no typing">⏸</span>' : ''}</td>
             <td class="src">${esc(r.adjusted)}</td>
             ${multi ? `<td>${classLink(r.classId)}</td>` : ''}
         </tr>`).join('');
@@ -546,27 +549,43 @@ async function findLostMinutes() {
     const dates = datesInRange(classRange.start, classRange.end)
         .filter(d => d < today() && d >= SOURCE_SPLIT_CUTOVER);
     if (!dates.length) { out.innerHTML = '<div class="msg">Pick a range that includes days before today — today is still being written.</div>'; return; }
+    // ⚠️ Round 171c — RUNS ARE LOOKED UP BY STUDENT AND DAY, NOT BY THE CLASS STAMP. A run's
+    // classId/schoolId come from a value cached on the student's device, so runs can be filed
+    // under '' or an old class; the class-stamped query found none of them and the day was
+    // never listed (Jake, 2026-12-11: a student with 12m 51s of runs on a 0m 0s day, unflagged).
+    // One query per loaded day costs about what the class queries did — a query is billed one
+    // read per record it returns, or one if it returns none.
     const sess = collection(db, 'typing_sessions');
-    const queries = [];
-    for (const date of dates) {
-        if (scope.kind === 'school') queries.push(query(sess, where('schoolId', '==', scope.schoolId), where('date', '==', date)));
-        else for (const cid of scope.classIds) queries.push(query(sess, where('classId', '==', cid), where('date', '==', date)));
-    }
+    const inRange = new Set(dates);
+    const pairs = [...classDocs.values()].filter(v => inRange.has(v.date)).map(v => ({ uid: v.uid, date: v.date }));
+    if (!pairs.length) { out.innerHTML = '<div class="msg">No student-days in this range before today.</div>'; return; }
     out.innerHTML = '<div class="msg">Counting run records…</div>';
-    let total = 0;
+    // The estimate: run records stamped with this class (cheap to count) — runs filed under
+    // another stamp are found too, so the real figure can be a little higher.
+    let stamped = 0;
     try {
-        for (const q of queries) total += (await getCountFromServer(q)).data().count;
+        for (const date of dates) {
+            const qs = scope.kind === 'school'
+                ? [query(sess, where('schoolId', '==', scope.schoolId), where('date', '==', date))]
+                : scope.classIds.map(cid => query(sess, where('classId', '==', cid), where('date', '==', date)));
+            for (const q of qs) stamped += (await getCountFromServer(q)).data().count;
+        }
     } catch (e) { out.innerHTML = `<div class="msg bad">Could not count: ${esc(e.message)}</div>`; return; }
+    const est = Math.max(stamped, 0) + pairs.length;
     if (!confirm(`Find lost minutes for ${scope.label}, ${dates[0]} to ${dates[dates.length - 1]}?\n\n`
-        + `This reads ${total.toLocaleString()} run record${total === 1 ? '' : 's'} (about ${total.toLocaleString()} read${total === 1 ? '' : 's'}; the free allowance is 50,000 a day). `
+        + `This checks ${pairs.length.toLocaleString()} student-day${pairs.length === 1 ? '' : 's'} and reads their run records — about ${est.toLocaleString()} read${est === 1 ? '' : 's'} (the free allowance is 50,000 a day). `
         + `The days themselves are already loaded. Nothing is changed until you review the list and press Restore.`)) {
         out.classList.add('hidden'); return;
     }
     out.innerHTML = '<div class="msg">Reading run records…</div>';
-    const sessions = [];
+    const byId = new Map();
     try {
-        await pool(queries, async q => (await getDocs(q)).forEach(d => sessions.push({ id: d.id, data: d.data() })), 6);
+        await pool(pairs, async ({ uid, date }) => {
+            (await getDocs(query(sess, where('uid', '==', uid), where('date', '==', date))))
+                .forEach(d => byId.set(d.id, { id: d.id, data: d.data() }));
+        }, 12);
     } catch (e) { out.innerHTML = `<div class="msg bad">Could not read run records: ${esc(e.message)}</div>`; return; }
+    const sessions = [...byId.values()];
     const logs = new Map([...classDocs].map(([k, v]) => [k, v.data]));
     const { lost, noRecord } = findLostDays({ logs, sessions, today: today() });
     lostRows = lost;
