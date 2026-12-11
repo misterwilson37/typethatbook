@@ -122,9 +122,9 @@ console.log('\nB — ⚠️⚠️ THE WIRING');
     ok((ht.match(/lastProgressTime = /g) || []).length === 1 &&
        /if \(onNewGround\) \{\s*lastProgressTime = lastInputTime;/.test(ht),
        '⚠️⚠️⚠️ B3 the PAY clock is stamped once, and only on new ground');
-    ok(/if \(lastProgressTime && now - lastProgressTime < IDLE_THRESHOLD/.test(code),
+    ok(/if \(lastProgressTime && now - lastProgressTime < (?:IDLE_THRESHOLD|idleMs\(\))/.test(code),
        '⚠️⚠️⚠️ B4 gameTick() pays on lastProgressTime');
-    ok(/if \(lastInputTime && now - lastInputTime > AFK_THRESHOLD/.test(code),
+    ok(/if \(lastInputTime && now - lastInputTime > (?:AFK_THRESHOLD|afkMs\(\))/.test(code),
        '⭐ B5 …and the AFK pause still reads lastInputTime, so a correction never pauses');
     ok(/document\.addEventListener\('keydown', \(e\) => \{\s*if \(!isRealKey\(e\)\) return;/.test(code),
        '⚠️⚠️ B6 game.js: the keyboard listener refuses script-made keys on its first line');
@@ -255,7 +255,7 @@ for (const [file, src] of [['learn.js', learn], ['learn2.js', learn2]]) {
         const st = {
             drillSequence: seq, drillPos: 0, drillBackspaceOrigin: -1, drillLetterStatus: 'clean',
             drillCharStates: [], drillIsHardStop: false, drillConsecutiveMistakes: 0,
-            learnLastInputTime: 0, learnLastKeyTime: 0, LEARN_IDLE_THRESHOLD: LIDLE,
+            learnLastInputTime: 0, learnLastKeyTime: 0, LEARN_IDLE_THRESHOLD: LIDLE, learnIdleMs: () => LIDLE,
             chars: 0, mistakes: 0, missedChars: {}, ggAllowMistakes: true,
             statsData: { charsToday: 0, charsWeek: 0, charsSchool: 0,
                          mistakesToday: 0, mistakesWeek: 0, mistakesSchool: 0 },

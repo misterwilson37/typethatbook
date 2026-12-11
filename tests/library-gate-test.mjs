@@ -208,7 +208,7 @@ console.log('\nG — ⚠️⚠️⚠️ A RELOAD IS NOT A FREE RESET; A NEW DAY 
 console.log('\nH — ⚠️⚠️⚠️ WHILE LOCKED, NOTHING IS RECORDED — THE STRUCTURE THAT MAKES IT TRUE');
 {
     const code = game.replace(/^\s*\/\/.*$/gm, '');
-    ok(/IDLE_THRESHOLD && gateOnActiveTick\(100\)\)/.test(code),
+    ok(/(?:IDLE_THRESHOLD|idleMs\(\)) && gateOnActiveTick\(100\)\)/.test(code),
        '⚠️⚠️ H1 the credit block — all three clocks — is gated on gateOnActiveTick()');
     ok(/if \(!gateLocked\(\)\) \{\s*statsData\.charsToday\+\+/.test(code), 'H2 day characters are not recorded while locked');
     ok(/if \(!gateLocked\(\)\) \{ statsData\.mistakesToday\+\+/.test(code), 'H3 day mistakes are not recorded while locked');
@@ -245,6 +245,15 @@ console.log('\nI — ⭐ ROUND 166: THE LINE MOVES WITH THE STUDENT\'S PERCENTAG
        'I4 the judgement reads the scaled line every time, not a number frozen at load');
     ok(!/\$\{GATE_BASE_WPM\}|\$\{GATE_BASE_ACC\}/.test(game),
        '⚠️ I5 the student is shown their own line, never the base one');
+}
+
+console.log('\nJ — ⭐ Round 172: NOT COUNTING IS SEEN FROM ACROSS THE ROOM');
+{
+    const look = game.slice(game.indexOf('function gateApplyTimerLook()'), game.indexOf('function gateToast('));
+    ok(/document\.body\.classList\.toggle\('ttb-not-counting', gateLocked\(\)\)/.test(look),
+       'J1 the page turns on exactly when the gate is locked, and off when it unlocks');
+    ok(/body\.ttb-not-counting #game-container\{background:#ffcdd2/.test(look) && /#ttb-not-counting-frame\{/.test(look)
+       && /pointer-events:none/.test(look), 'J2 a pale red page and a red frame that clicks pass through');
 }
 
 console.log(fails.length ? `\nFAIL — ${pass} ok, ${fails.length} failed` : `\nPASS — ${pass} ok, 0 failed`);

@@ -838,6 +838,26 @@ describe('requirement percentages (users/{uid})', () => {
         const db = asKidEms().firestore();
         await assertSucceeds(updateDoc(doc(db, 'users', KID_EMS), { lastLockDay: 3 }));
     });
+    // ⭐ Round 172 (rules v2.22.0) — the idle wait.
+    it('a teacher may set a student\'s idle wait, with the other two or alone', async () => {
+        const db = asTeacherEms().firestore();
+        await assertSucceeds(updateDoc(doc(db, 'users', KID_EMS), { reqSpeedPct: 70, reqAccPct: 90, reqIdlePct: 400 }));
+        await assertSucceeds(updateDoc(doc(db, 'users', KID_EMS), { reqIdlePct: 1000 }));
+    });
+    it('⚠️ idle wait: whole numbers from 100 to 1000 only', async () => {
+        const db = asTeacherEms().firestore();
+        await assertFails(updateDoc(doc(db, 'users', KID_EMS), { reqIdlePct: 50 }));
+        await assertFails(updateDoc(doc(db, 'users', KID_EMS), { reqIdlePct: 1500 }));
+        await assertFails(updateDoc(doc(db, 'users', KID_EMS), { reqIdlePct: 250.5 }));
+    });
+    it('⚠️ idle wait: never for a student in another building', async () => {
+        const db = asTeacherEms().firestore();
+        await assertFails(updateDoc(doc(db, 'users', KID_HMS), { reqIdlePct: 300 }));
+    });
+    it('⚠️⚠️ a student may not set their own idle wait', async () => {
+        const db = asKidEms().firestore();
+        await assertFails(updateDoc(doc(db, 'users', KID_EMS), { reqIdlePct: 1000 }));
+    });
 });
 
 // ⭐ Round 168 (rules v2.20.0) — "this student's lesson records changed".

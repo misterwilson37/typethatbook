@@ -1,4 +1,7 @@
-// learn2.js v0.18.0-staging
+// learn2.js v0.19.0-staging
+//
+// v0.19.0 — ⭐ Round 172: the idle wait — learnIdleMs() stretches the 3 s idle window by the
+// student's `reqIdlePct` (Teach, req-scale.js). Same change in learn.js.
 //
 // v0.18.0 — ⭐ Round 171: no day total from a tab that has not read today (statsSeededDay +
 // reseedToday(), daylog.js reseedFromRead()). Same change in learn.js.
@@ -335,7 +338,7 @@ import {
 import { hudStrings, HUD_VERSION, hudCacheSave, hudCacheLoad,
          celebrationDone, celebrationMark, fmt, weekRuleText, weekSpanText } from "./hud.js";
 import { resolveMinuteGoals, ownGoalsPatch, describeGoals } from "./goal-ladder.js";
-import { resolveReq, scaleGates, scaleLessonGates, scaleWpm, scaleAcc, NO_SCALE } from "./req-scale.js";
+import { resolveReq, scaleGates, scaleLessonGates, scaleWpm, scaleAcc, scaleIdleMs, NO_SCALE } from "./req-scale.js";
 // ⚠️ v2.26.0 — THE "copied from game.js" BLOCK IS GONE, and its header said so
 // in as many words for months. celebrate.js owns the celebrations; School and
 // Library now show the SAME one. Do not copy it back.
@@ -418,7 +421,7 @@ import { mount as mountDeadline } from "./game-deadline.js";
 // number, not a deploy number: it means nothing to any student-facing page,
 // the way game-deadline.js's own 1.0.0 meant nothing until Round 82's ruling
 // that "nothing to this moment has had a version" applied to it.
-const LEARN_VERSION = "0.18.0-staging";
+const LEARN_VERSION = "0.19.0-staging";
 
 // Hand the shared session queue its Firestore surface, once, at module scope.
 // session-log.js imports no SDK of its own on purpose — see that file.
@@ -744,6 +747,9 @@ let learnLastInputTime   = 0;   // ⚠️ the PAY clock — isDrillIdle() reads 
 // the student's own space then lands as a mistake. Two jobs, two clocks.
 let learnLastKeyTime     = 0;
 const LEARN_IDLE_THRESHOLD = 3000; // 3s idle = paused
+// ⭐ Round 172 — THE IDLE WAIT (req-scale.js `reqIdlePct`, set in Teach). Read through this,
+// never the constant: a teacher may stretch it for a student who needs longer between keys.
+function learnIdleMs() { return scaleIdleMs(LEARN_IDLE_THRESHOLD, reqScale); }
 
 // ─── Drill session state ─────────────────────────────────────────────────────
 let currentLesson  = null;
@@ -2630,7 +2636,7 @@ function stopIntroAnim() {
 // simply never consulted them.
 function isDrillIdle() {
     if (!learnLastInputTime) return true;   // nothing typed yet this run
-    return (Date.now() - learnLastInputTime) > LEARN_IDLE_THRESHOLD;
+    return (Date.now() - learnLastInputTime) > learnIdleMs();
 }
 
 // ⚠️ THE ONE INCREMENT SITE. (v2.10.0, DESIGN-TELEMETRY §7 step 1.75)
@@ -4053,7 +4059,7 @@ function handleDrillKey(e) {
     // type a space as their first character back. During active typing every
     // space is required as normal.
     // ⚠️ Round 150: the KEYBOARD clock, not the pay clock — see learnLastKeyTime.
-    const wasIdle = learnLastKeyTime > 0 && (Date.now() - learnLastKeyTime) > LEARN_IDLE_THRESHOLD;
+    const wasIdle = learnLastKeyTime > 0 && (Date.now() - learnLastKeyTime) > learnIdleMs();
     // ⚠️⚠️ v2.41.0 — ROADMAP 31. THE SKIP MOVES drillPos, SO THE SKIP MUST REPAINT.
     //
     // This block advanced past the space and returned to the caller with the

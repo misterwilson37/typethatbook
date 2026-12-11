@@ -1,6 +1,11 @@
 rules_version = '2';
 
-// firestore.rules v2.21.0 — TypeThatBook
+// firestore.rules v2.22.0 — TypeThatBook
+//
+// v2.22.0 — ROUND 172: THE IDLE WAIT. Staff may set or remove `users/{uid}.reqIdlePct` (whole
+//           numbers 100..1000, req-scale.js) beside the two requirement percentages, for a
+//           student in their school or class; the student may NOT set or change their own.
+//           The class-level copy lives on classes/{id}, which class teachers already edit.
 //
 // v2.21.0 — ROUND 171: A STUDENT'S OWN WRITE MAY NOT LOWER A DAY. On typing_logs, the
 //           student branch of `update` now requires every time field already on the
@@ -515,7 +520,7 @@ service cloud.firestore {
                 || request.resource.data.email == request.auth.token.email)
             // v2.19.0 — a student may not set their own requirement percentages.
             && !request.resource.data.diff(resource.data).affectedKeys()
-                  .hasAny(['reqSpeedPct', 'reqAccPct']))
+                  .hasAny(['reqSpeedPct', 'reqAccPct', 'reqIdlePct']))
         // Staff assign a student to a class (CSV import, Add One Student). THIS
         // WAS MISSING and would have denied both outright — the audit's main find.
         // Restricted to two fields; a teacher has no business rewriting anything
@@ -543,7 +548,11 @@ service cloud.firestore {
         // percentages (req-scale.js), 25..200 whole numbers, or remove them.
         || (isStaff()
             && request.resource.data.diff(resource.data).affectedKeys()
-                 .hasOnly(['reqSpeedPct', 'reqAccPct'])
+                 .hasOnly(['reqSpeedPct', 'reqAccPct', 'reqIdlePct'])
+            && (!('reqIdlePct' in request.resource.data)
+                || (request.resource.data.reqIdlePct is int
+                    && request.resource.data.reqIdlePct >= 100
+                    && request.resource.data.reqIdlePct <= 1000))
             && (!('reqSpeedPct' in request.resource.data)
                 || (request.resource.data.reqSpeedPct is int
                     && request.resource.data.reqSpeedPct >= 25
@@ -600,7 +609,8 @@ service cloud.firestore {
             && (!('email' in request.resource.data)
                 || request.resource.data.email == request.auth.token.email)
             && !('reqSpeedPct' in request.resource.data)
-            && !('reqAccPct' in request.resource.data))
+            && !('reqAccPct' in request.resource.data)
+            && !('reqIdlePct' in request.resource.data))
         || (isStaff()
             && request.resource.data.keys().hasOnly(['classId', 'schoolId'])
             && inMySchool(request.resource.data.schoolId));

@@ -1,4 +1,7 @@
-// learn.js v2.58.0
+// learn.js v2.59.0
+//
+// v2.59.0 — ⭐ Round 172: the idle wait — learnIdleMs() stretches the 3 s idle window by the
+// student's `reqIdlePct` (Teach, req-scale.js). Same change in learn2.js.
 //
 // v2.58.0 — ⭐ Round 171: no day total from a tab that has not read today (statsSeededDay +
 // reseedToday(), daylog.js reseedFromRead()). Same change in learn2.js.
@@ -36,21 +39,7 @@
 //           and write are keyboard.js's readHandGuideCache()/writeHandGuideCache()
 //           now, and HAND_GUIDE_MODES is imported from there. Rule 9: one home.
 //
-// v2.52.0 — Round 152: ⭐ SIDE HANDS. An optional pair of hands beside the words
-//           and/or beside the keyboard, the target finger lit in its row colour with
-//           the character on the back of the hand (SHIFT on the other pinky for a
-//           capital, SPACE on both for the space bar). For students who need more
-//           than the sliding fingertip dot. ⚙ Settings → "Show hands": Off / Beside
-//           the words / Beside the keyboard / Both.
-//           ⚠️ THE CHOICE FOLLOWS THE STUDENT: written to
-//           users/{uid}/profile/info.handGuide (the document Library's view mode
-//           lives in; the rules already allow it) and cached in localStorage for 7
-//           days. COST: one extra read of that document per student per machine per
-//           week, ZERO while the cache is fresh. Opening Settings reads nothing.
-//           ⚠️ settings-panel.js STILL SAVES NOTHING — it calls onChange and THIS
-//           file does the write (see its contract). keyboard.js v1.2.0 draws the
-//           hands from getFingerInfo()/FINGER_COLORS: there is no second finger map.
-//
+// ⚠️ v2.52.0's ENTRY IS IN CHANGELOG.md § ARCHIVED FILE HEADERS (Round 172, 8-entry budget).
 // ⚠️ v2.51.0's ENTRY IS IN CHANGELOG.md § ARCHIVED FILE HEADERS (Round 171, 8-entry budget).
 //
 // ⚠️ v2.50.1's ENTRY IS IN CHANGELOG.md § ARCHIVED FILE HEADERS (Round 167, 8-entry budget).
@@ -108,7 +97,7 @@ import {
 import { hudStrings, HUD_VERSION, hudCacheSave, hudCacheLoad,
          celebrationDone, celebrationMark, fmt, weekRuleText, weekSpanText } from "./hud.js";
 import { resolveMinuteGoals, ownGoalsPatch, describeGoals } from "./goal-ladder.js";
-import { resolveReq, scaleGates, scaleLessonGates, scaleWpm, scaleAcc, NO_SCALE } from "./req-scale.js";
+import { resolveReq, scaleGates, scaleLessonGates, scaleWpm, scaleAcc, scaleIdleMs, NO_SCALE } from "./req-scale.js";
 // ⭐ Round 165 — WHERE THEY LEFT OFF, and the run picker: ported from learn2.js,
 // whose arithmetic was moved into run-picker.js precisely so both pages could share it.
 import { typedRunCount, maxReachableRunIdx, openingRunIdx } from './run-picker.js';
@@ -179,7 +168,7 @@ import {
 // steps tell Jake to read THIS. It sat at "2.23.1" across five releases. Bump it
 // in the SAME EDIT as the header entry above, always.
 // tests/version-stamp-test.mjs now fails the suite if you do not.
-const LEARN_VERSION = "2.58.0";
+const LEARN_VERSION = "2.59.0";
 
 // Hand the shared session queue its Firestore surface, once, at module scope.
 // session-log.js imports no SDK of its own on purpose — see that file.
@@ -505,6 +494,9 @@ let learnLastInputTime   = 0;   // ⚠️ the PAY clock — isDrillIdle() reads 
 // the student's own space then lands as a mistake. Two jobs, two clocks.
 let learnLastKeyTime     = 0;
 const LEARN_IDLE_THRESHOLD = 3000; // 3s idle = paused
+// ⭐ Round 172 — THE IDLE WAIT (req-scale.js `reqIdlePct`, set in Teach). Read through this,
+// never the constant: a teacher may stretch it for a student who needs longer between keys.
+function learnIdleMs() { return scaleIdleMs(LEARN_IDLE_THRESHOLD, reqScale); }
 
 // ─── Drill session state ─────────────────────────────────────────────────────
 let currentLesson  = null;
@@ -2371,7 +2363,7 @@ function stopIntroAnim() {
 // simply never consulted them.
 function isDrillIdle() {
     if (!learnLastInputTime) return true;   // nothing typed yet this run
-    return (Date.now() - learnLastInputTime) > LEARN_IDLE_THRESHOLD;
+    return (Date.now() - learnLastInputTime) > learnIdleMs();
 }
 
 // ⚠️ THE ONE INCREMENT SITE. (v2.10.0, DESIGN-TELEMETRY §7 step 1.75)
@@ -3009,7 +3001,7 @@ function handleDrillKey(e) {
     // type a space as their first character back. During active typing every
     // space is required as normal.
     // ⚠️ Round 150: the KEYBOARD clock, not the pay clock — see learnLastKeyTime.
-    const wasIdle = learnLastKeyTime > 0 && (Date.now() - learnLastKeyTime) > LEARN_IDLE_THRESHOLD;
+    const wasIdle = learnLastKeyTime > 0 && (Date.now() - learnLastKeyTime) > learnIdleMs();
     // ⚠️⚠️ v2.41.0 — ROADMAP 31. THE SKIP MOVES drillPos, SO THE SKIP MUST REPAINT.
     //
     // This block advanced past the space and returned to the caller with the

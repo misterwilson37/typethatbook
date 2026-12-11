@@ -1,5 +1,7 @@
-// staff-actions.js v1.1.0 — Round 167. THE STAFF WRITES, IN ONE PLACE.
+// staff-actions.js v1.2.0 — Round 167. THE STAFF WRITES, IN ONE PLACE.
 //
+// v1.2.0 — Round 172: the idle wait (`reqIdlePct`, 100..1000) rides with the two percentages —
+//          saveStudentReq({ idle }) and classReqPatch(…, idleRaw); omitted, it is not touched.
 // v1.1.0 — Round 168: deleteRunAttempt() (a whole run, its time AND — via lesson-undo.js — its
 //          lesson credit), setDayTime() (Reports' manual save, Arcade now cleared too), and
 //          clearLessonMastery() (Reports' clear, now telling the student's open page).
@@ -19,7 +21,7 @@
 
 import { restoreForWipe } from './day-wipe.js';
 
-export const STAFF_ACTIONS_VERSION = '1.1.0';
+export const STAFF_ACTIONS_VERSION = '1.2.0';
 
 export const WIPE_TIME_FIELDS = ['seconds', 'chars', 'mistakes',
     'secondsLibrary', 'charsLibrary', 'mistakesLibrary',
@@ -103,29 +105,47 @@ export function readPctInput(raw) {
     return { v: n };
 }
 
-/** Save a student's own percentages. Returns { ok, error, values }. */
-export async function saveStudentReq({ db, fs, uid, speed, acc }) {
+/** Round 172 — the idle wait: blank, or a whole number 100..1000. */
+export function readIdleInput(raw) {
+    const t = String(raw == null ? '' : raw).trim();
+    if (t === '') return { del: true };
+    const n = Number(t);
+    if (!Number.isInteger(n) || n < 100 || n > 1000) return { bad: true };
+    return { v: n };
+}
+
+/** Save a student's own percentages. Returns { ok, error, values }. `idle` is optional:
+ *  left undefined (Reports' dialog), the student's idle wait is not touched. */
+export async function saveStudentReq({ db, fs, uid, speed, acc, idle }) {
     const sp = readPctInput(speed), ac = readPctInput(acc);
     if (sp.bad || ac.bad) return { ok: false, error: 'Use whole numbers from 25 to 200, or leave blank.' };
+    const id = idle === undefined ? null : readIdleInput(idle);
+    if (id && id.bad) return { ok: false, error: 'Idle wait: a whole number from 100 to 1000, or leave blank.' };
     const patch = { reqSpeedPct: sp.del ? fs.deleteField() : sp.v,
                     reqAccPct:   ac.del ? fs.deleteField() : ac.v };
+    if (id) patch.reqIdlePct = id.del ? fs.deleteField() : id.v;
     try {
         await fs.updateDoc(fs.doc(db, 'users', uid), patch);
     } catch (e) {
-        return { ok: false, error: 'Could not save: ' + (e.message || e) + ' (are Firestore rules v2.19.0 published?)' };
+        return { ok: false, error: 'Could not save: ' + (e.message || e) + ' (are Firestore rules v2.22.0 published?)' };
     }
-    return { ok: true, values: { reqSpeedPct: sp.del ? undefined : sp.v, reqAccPct: ac.del ? undefined : ac.v } };
+    const values = { reqSpeedPct: sp.del ? undefined : sp.v, reqAccPct: ac.del ? undefined : ac.v };
+    if (id) values.reqIdlePct = id.del ? undefined : id.v;
+    return { ok: true, values };
 }
 
 /**
  * A class's percentages as a merge patch. On an edit a blank box REMOVES the key
  * (deleteField) — merge:true never removes a key it isn't given. { error } on bad input.
  */
-export function classReqPatch(fs, speedRaw, accRaw, isEdit) {
+export function classReqPatch(fs, speedRaw, accRaw, isEdit, idleRaw) {
     const out = {}, cleared = [];
-    for (const [raw, key] of [[speedRaw, 'reqSpeedPct'], [accRaw, 'reqAccPct']]) {
-        const r = readPctInput(raw);
-        if (r.bad) return { error: 'Requirements must be whole numbers from 25 to 200 (or blank).' };
+    const boxes = [[speedRaw, 'reqSpeedPct', readPctInput], [accRaw, 'reqAccPct', readPctInput]];
+    if (idleRaw !== undefined) boxes.push([idleRaw, 'reqIdlePct', readIdleInput]);   // Round 172
+    for (const [raw, key, read] of boxes) {
+        const r = read(raw);
+        if (r.bad) return { error: key === 'reqIdlePct' ? 'Idle wait must be a whole number from 100 to 1000 (or blank).'
+                                                         : 'Requirements must be whole numbers from 25 to 200 (or blank).' };
         if (r.del) { if (isEdit) { out[key] = fs.deleteField(); cleared.push(key); } }
         else out[key] = r.v;
     }

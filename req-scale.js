@@ -1,3 +1,8 @@
+// req-scale.js v1.1.0 — Round 172: THE IDLE WAIT. `reqIdlePct` (100..1000) on classes/{id} and
+// users/{uid}, resolved like the other two (student's replaces class's). It stretches how long a
+// pause still counts as typing — Library's 2 s credit window and 5 s auto-pause, School's 3 s —
+// through scaleIdleMs(). Jake, 2026-12-11: "a student with extreme special needs who can't go
+// fast enough to hit the keys before it changes to the idle pop-up."
 // req-scale.js v1.0.0 — Round 166. A STUDENT'S REQUIREMENTS, AS A PERCENTAGE.
 //
 // Jake, 2026-11-12: *"We probably need to look at per student and class exemptions for speed
@@ -23,10 +28,13 @@
 // ⚠️ ONE HOME (Rule 9). learn.js, learn2.js, game.js and reports.html all scale through
 // scaleGates()/scaleWpm()/scaleAcc(). Pure — no DOM, no Firestore.
 
-export const REQ_SCALE_VERSION = '1.0.0';
+export const REQ_SCALE_VERSION = '1.1.0';
 
 export const REQ_MIN_PCT = 25;
 export const REQ_MAX_PCT = 200;
+// The idle wait only ever lengthens: 100 = standard, 1000 = ten times as long.
+export const IDLE_MIN_PCT = 100;
+export const IDLE_MAX_PCT = 1000;
 
 /** A stored percentage, or null for "not set". Whole numbers, clamped. */
 export function cleanPct(v) {
@@ -36,27 +44,35 @@ export function cleanPct(v) {
     return Math.min(REQ_MAX_PCT, Math.max(REQ_MIN_PCT, Math.round(n)));
 }
 
+/** A stored idle-wait percentage, or null for "not set". */
+export function cleanIdlePct(v) {
+    if (v === null || v === undefined || v === '') return null;
+    const n = Number(v);
+    if (!Number.isFinite(n) || n <= 0) return null;
+    return Math.min(IDLE_MAX_PCT, Math.max(IDLE_MIN_PCT, Math.round(n)));
+}
+
 /**
  * The percentages in force. Each field independently: the student's, else the class's,
  * else 100. `source` names where each came from, for Reports.
  */
 export function resolveReq(classDoc, userDoc) {
     const c = classDoc || {}, u = userDoc || {};
-    const pick = (field) => {
-        const s = cleanPct(u[field]);
+    const pick = (field, clean = cleanPct) => {
+        const s = clean(u[field]);
         if (s != null) return { pct: s, from: 'student' };
-        const k = cleanPct(c[field]);
+        const k = clean(c[field]);
         if (k != null) return { pct: k, from: 'class' };
         return { pct: 100, from: 'none' };
     };
-    const sp = pick('reqSpeedPct'), ac = pick('reqAccPct');
-    return { speedPct: sp.pct, accPct: ac.pct, speedFrom: sp.from, accFrom: ac.from };
+    const sp = pick('reqSpeedPct'), ac = pick('reqAccPct'), id = pick('reqIdlePct', cleanIdlePct);
+    return { speedPct: sp.pct, accPct: ac.pct, idlePct: id.pct, speedFrom: sp.from, accFrom: ac.from, idleFrom: id.from };
 }
 
-export const NO_SCALE = Object.freeze({ speedPct: 100, accPct: 100, speedFrom: 'none', accFrom: 'none' });
+export const NO_SCALE = Object.freeze({ speedPct: 100, accPct: 100, idlePct: 100, speedFrom: 'none', accFrom: 'none', idleFrom: 'none' });
 
 export function isAdjusted(req) {
-    return !!req && (req.speedPct !== 100 || req.accPct !== 100);
+    return !!req && (req.speedPct !== 100 || req.accPct !== 100 || (req.idlePct || 100) !== 100);
 }
 
 /** A WPM requirement at this student's percentage. null (no speed gate) stays null. */
@@ -73,6 +89,13 @@ export function scaleAcc(acc, req) {
     const p = req ? req.accPct : 100;
     if (p === 100) return acc;
     return Math.min(100, Math.round(acc * p / 100));
+}
+
+/** An idle threshold (ms) at this student's idle wait. Never shorter than standard. */
+export function scaleIdleMs(ms, req) {
+    const p = req && req.idlePct ? req.idlePct : 100;
+    if (p <= 100) return ms;
+    return Math.round(ms * p / 100);
 }
 
 /** run-grade.js gatesForRun() output, scaled. strictSpeed is untouched. */
@@ -96,5 +119,6 @@ export function describeReq(req) {
     const parts = [];
     if (req.speedPct !== 100) parts.push('speed ' + req.speedPct + '%');
     if (req.accPct !== 100) parts.push('accuracy ' + req.accPct + '%');
+    if ((req.idlePct || 100) !== 100) parts.push('idle wait ' + req.idlePct + '%');
     return parts.join(' · ');
 }

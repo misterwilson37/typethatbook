@@ -1,4 +1,8 @@
-// game.js v3.66.0
+// game.js v3.67.0
+//
+// v3.67.0 — ⭐ Round 172: THE IDLE WAIT and THE RED PAGE. idleMs()/afkMs() stretch the 2 s credit
+// window and the 5 s break screen by the student's `reqIdlePct` (Teach, req-scale.js). And while
+// the lesson gate is locked the page turns pale red inside a red frame — seen across the room.
 //
 // v3.66.0 — ⭐ Round 171: NO DAY TOTAL FROM A TAB THAT HAS NOT READ TODAY. A failed week read
 // (on load, in the guest merge, or after midnight) used to let the flush write this tab's own
@@ -47,24 +51,7 @@
 //           Classic hand is used so a student is never left with none. Switching views
 //           re-draws the hands (applyViewMode → mountSideHands).
 //
-// v3.59.0 — Round 153: ⭐ SIDE HANDS IN LIBRARY — the twin of learn.js v2.52.x. ⚙ →
-//           Hand Guide → "Show hands": Off / Beside the words / Beside the keyboard /
-//           Both. The target finger lights in its row colour with the character on the
-//           back of the hand (SHIFT on the other pinky, SPACE on both thumbs).
-//           ⚠️ SAME CHOICE, SAME PLACE AS SCHOOL: keyboard.js v1.3.0 owns the
-//           vocabulary and the 7-day localStorage cache, and the account copy is
-//           users/{uid}/profile/info.handGuide — so a setting made in School is
-//           already on in Library. ⚠️ ZERO EXTRA READS HERE: profileInfo is already
-//           the session's one read of that document (see loadProfileInfo()).
-//           ⚠️ INDEPENDENT OF "Show fingers": that toggle is the older sliding
-//           fingertip dot and keeps its own rainbow/colour options; this is a
-//           separate picture and neither switches the other.
-//           ⚠️ "BESIDE THE WORDS" NARROWS THE TEXT COLUMN to 700px while it is on
-//           (style.css v3.11.0), because the classic column is 80% wide and leaves
-//           no margin to put a hand in. ADVENTURE has no text column, so there the
-//           words-side hands stay away and only "beside the keyboard" shows.
-//           Hidden below 1000px wide, where there is no room.
-//
+// ⚠️ v3.59.0's ENTRY IS IN CHANGELOG.md § ARCHIVED FILE HEADERS (Round 172, 8-entry budget).
 // ⚠️ v3.58.0's ENTRY IS IN CHANGELOG.md § ARCHIVED FILE HEADERS (Round 171, 8-entry budget).
 //
 // ⚠️ v3.57.0's ENTRY IS IN CHANGELOG.md § ARCHIVED FILE HEADERS (Round 167, 8-entry budget).
@@ -111,7 +98,7 @@ import {
 import { hudStrings, HUD_VERSION, hudCacheSave, hudCacheLoad,
          celebrationDone, celebrationMark, weekRuleText, weekSpanText } from "./hud.js";
 import { resolveMinuteGoals, ownGoalsPatch, describeGoals } from "./goal-ladder.js";
-import { resolveReq, scaleWpm, scaleAcc, NO_SCALE } from "./req-scale.js";
+import { resolveReq, scaleWpm, scaleAcc, scaleIdleMs, NO_SCALE } from "./req-scale.js";
 // ⚠️ v3.41.0 — THE CELEBRATIONS MOVED OUT. They were a hand-maintained twin of
 // learn.js's, and the two had already drifted. celebrate.js owns them now; this
 // file decides WHETHER to celebrate, that file decides HOW. Do not re-add a
@@ -160,7 +147,7 @@ import { getFunctions, httpsCallable } from "https://www.gstatic.com/firebasejs/
 // therefore invisible from the chair. Bump it in the SAME EDIT as the header
 // entry above, always. tests/version-stamp-test.mjs now fails the suite if you
 // do not.
-const VERSION = "3.66.0";
+const VERSION = "3.67.0";
 
 // Hand the shared session queue its Firestore surface. Done at module scope,
 // once, because session-log.js imports no SDK of its own on purpose — one page
@@ -183,6 +170,11 @@ sessionLogInit({ db, collection, addDoc, doc, setDoc, serverTimestamp });
 const DEFAULT_BOOK = "wizard_of_oz";
 const IDLE_THRESHOLD = 2000;
 const AFK_THRESHOLD = 5000; // 5 Seconds to Auto-Pause
+// ⭐ Round 172 — THE IDLE WAIT. A teacher may stretch both windows for one student or a class
+// (Teach → "Idle wait (%)", `reqIdlePct`, req-scale.js). Read through these two, never the
+// constants: 300% = pauses of up to 6 s still count, and the break screen waits 15 s.
+function idleMs() { return scaleIdleMs(IDLE_THRESHOLD, reqScale); }
+function afkMs() { return scaleIdleMs(AFK_THRESHOLD, reqScale); }
 const SPRINT_COOLDOWN_MS = 1500;
 const SPAM_THRESHOLD = 3;
 
@@ -3028,7 +3020,7 @@ function gameTick() {
     // `lastInputTime &&`, a zero reads as 1970, `now - 0` exceeds AFK_THRESHOLD
     // on the very first tick, and every sprint would auto-pause into the break
     // screen before the student could type a character.
-    if (lastInputTime && now - lastInputTime > AFK_THRESHOLD && !isModalOpen && !ggBypassIdle) {
+    if (lastInputTime && now - lastInputTime > afkMs() && !isModalOpen && !ggBypassIdle) {
         if (currentCharIndex >= fullText.length) { finishChapter(); return; }
         pauseGameForBreak();
         return;
@@ -3055,7 +3047,7 @@ function gameTick() {
     // active, so the gate's own window keeps measuring even while locked.
     // ⚠️ Round 150: PAID ON `lastProgressTime`, NOT `lastInputTime` — a re-typed
     // letter keeps the game awake (AFK, above) but does not keep it paying.
-    if (lastProgressTime && now - lastProgressTime < IDLE_THRESHOLD && gateOnActiveTick(100)) {
+    if (lastProgressTime && now - lastProgressTime < idleMs() && gateOnActiveTick(100)) {
         timeAccumulator += 100;
         timerDisplay.style.opacity = '1';
         if (timeAccumulator >= 1000) {
@@ -3803,10 +3795,24 @@ function gateApplyTimerLook() {
             + '.ttb-uncounted{color:#8a8a8a !important;animation:ttbGatePulse 1.4s ease-in-out infinite;'
             + 'border-radius:4px}'
             + '.ttb-uncounted::after{content:" \\23F8 not counting";font-size:.7em;color:#d9534f;'
-            + 'margin-left:6px;letter-spacing:.5px}';
+            + 'margin-left:6px;letter-spacing:.5px}'
+            // ⭐ Round 172 — SEEN FROM ACROSS THE ROOM. Jake: "some students don't realize their
+            // minutes aren't getting counted ... change the background color to something I can
+            // see across the room ... Maybe red?" A pale red page (dark text stays readable)
+            // and a thick red frame drawn over everything, both views, clicks pass through.
+            + 'body.ttb-not-counting #game-container{background:#ffcdd2 !important}'
+            // ⚠️ A DIV, NOT body::after — adventure.css spends body::after on its version stamp
+            // (display:none), and a pseudo-element here would inherit that and never show.
+            + '#ttb-not-counting-frame{display:none;position:fixed;inset:0;pointer-events:none;'
+            + 'box-shadow:inset 0 0 0 14px #d32f2f;z-index:99999}'
+            + 'body.ttb-not-counting #ttb-not-counting-frame{display:block}';
         document.head.appendChild(st);
+        const frame = document.createElement('div');
+        frame.id = 'ttb-not-counting-frame';
+        document.body.appendChild(frame);
     }
     timerDisplay.classList.toggle('ttb-uncounted', gateLocked());
+    document.body.classList.toggle('ttb-not-counting', gateLocked());
     timerDisplay.title = gateLocked()
         ? `Not counting \u2014 your time resumes once you type ${gateMinWpm()}+ WPM at ${gateMinAcc()}%+ for a minute.`
         : '';

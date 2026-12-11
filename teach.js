@@ -1,3 +1,5 @@
+// teach.js v0.7.0 — Round 172: "Idle wait (%)" beside Speed and Accuracy, on the class settings
+// and the student page (req-scale.js reqIdlePct).
 // teach.js v0.6.0 — Round 171e: when Find lost minutes finishes, the page scrolls to its list and a
 // summary dialog offers "Look them over first" or "Restore all checked".
 // teach.js v0.5.1 — Round 171c: Find lost minutes looks runs up by student and day (a run's class
@@ -41,7 +43,7 @@ import { GoogleAuthProvider, signInWithPopup, onAuthStateChanged }
     from 'https://www.gstatic.com/firebasejs/10.8.0/firebase-auth.js';
 import { localDateStr, SOURCE_SPLIT_CUTOVER } from './daylog.js';
 import { ledgerFrom, planReads } from './logdays.js';
-import { resolveReq, describeReq, cleanPct, NO_SCALE, scaleGates } from './req-scale.js';
+import { resolveReq, describeReq, cleanPct, cleanIdlePct, NO_SCALE, scaleGates } from './req-scale.js';
 import { mergeRunAttempts, gradeMergedRun, runPlan } from './run-grade.js';
 import { MASTERY_POINTS } from './lesson-gate.js';
 import { undoRunAttempt } from './lesson-undo.js';
@@ -53,7 +55,7 @@ import { formatTime, datesInRange, rangePreset, dayRow, idleSuspect, rollUp, toC
 import { isTombstone } from './day-wipe.js';
 import { findLostDays, restorePatch, MIN_GAP_SECONDS } from './lost-minutes.js';
 
-export const TEACH_VERSION = '0.6.0';
+export const TEACH_VERSION = '0.7.0';
 
 const FS = { collection, getDocs, query, where, doc, getDoc, setDoc, updateDoc, deleteDoc,
              deleteField, serverTimestamp };
@@ -711,13 +713,14 @@ function renderClassSettings(key) {
             </select></div>
             <div class="field"><label for="cs-sp">Speed requirement (%)</label><input id="cs-sp" type="number" min="25" max="200" step="5" placeholder="100" value="${Number.isInteger(c.reqSpeedPct) ? c.reqSpeedPct : ''}"></div>
             <div class="field"><label for="cs-ac">Accuracy requirement (%)</label><input id="cs-ac" type="number" min="25" max="200" step="5" placeholder="100" value="${Number.isInteger(c.reqAccPct) ? c.reqAccPct : ''}"></div>
+            <div class="field"><label for="cs-idle">Idle wait (%)</label><input id="cs-idle" type="number" min="100" max="1000" step="50" placeholder="100" value="${Number.isInteger(c.reqIdlePct) ? c.reqIdlePct : ''}"></div>
             <div class="field"><button id="cs-save">Save class settings</button></div>
         </div>
-        <div class="hint">Requirements are a percentage of every lesson's and of Library's 15 WPM / 80%: 70 = easier, 110 = harder, blank = standard. A student's own setting replaces these.</div>
+        <div class="hint">Requirements are a percentage of every lesson's and of Library's 15 WPM / 80%: 70 = easier, 110 = harder, blank = standard. Idle wait stretches how long a pause still counts as typing (standard: Library 2 s, its break screen 5 s, School 3 s) — 300 = three times as long, up to 1000. A student's own setting replaces these.</div>
         <div class="msg" id="cs-msg"></div>`;
     $('cs-save').onclick = async () => {
         const msg = $('cs-msg');
-        const req = classReqPatch(FS, $('cs-sp').value, $('cs-ac').value, true);
+        const req = classReqPatch(FS, $('cs-sp').value, $('cs-ac').value, true, $('cs-idle').value);
         if (req.error) { msg.className = 'msg bad'; msg.textContent = req.error; return; }
         const daily = Math.max(0, parseInt($('cs-daily').value, 10) || 0);
         const weekly = Math.max(0, parseInt($('cs-weekly').value, 10) || 0);
@@ -729,7 +732,7 @@ function renderClassSettings(key) {
             await setDoc(doc(db, 'classes', key), patch, { merge: true });
             const local = { ...classesById[key], dailySeconds: daily * 60, weeklySeconds: weekly * 60 };
             if (wk === '') delete local.weekStartDay; else local.weekStartDay = parseInt(wk, 10);
-            for (const k of ['reqSpeedPct', 'reqAccPct']) {
+            for (const k of ['reqSpeedPct', 'reqAccPct', 'reqIdlePct']) {
                 if (req.cleared.includes(k)) delete local[k];
                 else if (typeof req.patch[k] === 'number') local[k] = req.patch[k];
             }
@@ -776,6 +779,7 @@ async function showStudent(uid) {
     $('stu-move').value = u.classId || '';
     $('stu-sp').value = cleanPct(u.reqSpeedPct) ?? '';
     $('stu-ac').value = cleanPct(u.reqAccPct) ?? '';
+    $('stu-idle').value = cleanIdlePct(u.reqIdlePct) ?? '';
     showReqHint();
     $('stu-purge-hint').classList.toggle('hidden', !isSuper());
     const p = rangePreset('week', today(), anchorFor(u.classId));
@@ -787,18 +791,19 @@ function showReqHint() {
     const u = stu.data || {};
     const c = u.classId ? classesById[u.classId] : null;
     const cs = cleanPct(c && c.reqSpeedPct), ca = cleanPct(c && c.reqAccPct);
-    $('stu-sp').placeholder = cs ?? 100; $('stu-ac').placeholder = ca ?? 100;
+    const ci = cleanIdlePct(c && c.reqIdlePct);
+    $('stu-sp').placeholder = cs ?? 100; $('stu-ac').placeholder = ca ?? 100; $('stu-idle').placeholder = ci ?? 100;
     const r = resolveReq(c, u);
     $('stu-req-hint').textContent = 'In force: ' + (describeReq(r) || 'standard requirements')
-        + '. Blank boxes follow the class' + (c ? ` (${cs ?? 100}% / ${ca ?? 100}%)` : '') + '. The student only ever sees the resulting numbers.';
+        + '. Blank boxes follow the class' + (c ? ` (${cs ?? 100}% / ${ca ?? 100}% / idle ${ci ?? 100}%)` : '') + '. The student only ever sees the resulting numbers.';
 }
 
 $('stu-req-save').onclick = async () => {
     const msg = $('stu-msg');
-    const res = await saveStudentReq({ db, fs: FS, uid: stu.uid, speed: $('stu-sp').value, acc: $('stu-ac').value });
+    const res = await saveStudentReq({ db, fs: FS, uid: stu.uid, speed: $('stu-sp').value, acc: $('stu-ac').value, idle: $('stu-idle').value });
     if (!res.ok) { msg.className = 'msg bad'; msg.textContent = res.error; return; }
     Object.assign(stu.data, res.values);
-    for (const k of ['reqSpeedPct', 'reqAccPct']) if (res.values[k] === undefined) delete stu.data[k];
+    for (const k of ['reqSpeedPct', 'reqAccPct', 'reqIdlePct']) if (res.values[k] === undefined) delete stu.data[k];
     showReqHint();
     msg.className = 'msg ok'; msg.textContent = 'Saved. Their open page uses it from the next run.';
 };

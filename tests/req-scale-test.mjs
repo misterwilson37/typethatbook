@@ -90,6 +90,37 @@ ok(/scaleLessonGates\(currentLesson && currentLesson\.gates, reqScale\)/.test(re
     ok(/onData: \(d\) => \{ reqUserDoc = d; refreshReqScale\(\); \}/.test(g), 'C8 game.js: live student setting');
 }
 
+console.log('\nF — ⭐ Round 172: THE IDLE WAIT');
+{
+    const S = await import('../staff-actions.js');
+    const r = R.resolveReq({ reqIdlePct: 200 }, { reqIdlePct: 400 });
+    ok(r.idlePct === 400 && r.idleFrom === 'student', 'F1 a student\'s idle wait replaces the class\'s');
+    ok(R.resolveReq({ reqIdlePct: 300 }, {}).idlePct === 300, 'F2 …and the class\'s applies when the student has none');
+    ok(R.resolveReq(null, null).idlePct === 100 && R.NO_SCALE.idlePct === 100, 'F3 nothing set → 100%');
+    ok(R.scaleIdleMs(5000, R.resolveReq(null, { reqIdlePct: 300 })) === 15000
+       && R.scaleIdleMs(2000, R.resolveReq(null, { reqIdlePct: 300 })) === 6000, 'F4 300%: Library pauses at 15 s, credits pauses up to 6 s');
+    ok(R.scaleIdleMs(3000, R.resolveReq(null, { reqIdlePct: 20 })) === 3000 && R.scaleIdleMs(3000, R.NO_SCALE) === 3000
+       && R.scaleIdleMs(3000, R.resolveReq(null, { reqIdlePct: 5000 })) === 30000, 'F5 never shorter than standard; capped at 1000%');
+    ok(R.describeReq(R.resolveReq(null, { reqIdlePct: 300 })) === 'idle wait 300%', 'F6 Reports wording');
+    ok(S.readIdleInput('').del && S.readIdleInput('300').v === 300 && S.readIdleInput('99').bad && S.readIdleInput('1001').bad
+       && S.readIdleInput('250.5').bad, 'F7 the box: blank, or a whole number 100..1000');
+    const fs = { deleteField: () => '<del>' };
+    ok(!('reqIdlePct' in S.classReqPatch(fs, '', '', true).patch), 'F8 a caller with no idle box leaves the class\'s alone');
+    const p = S.classReqPatch(fs, '', '', true, '');
+    ok(p.patch.reqIdlePct === '<del>' && p.cleared.includes('reqIdlePct'), 'F9 a blank idle box clears it');
+    ok(S.classReqPatch(fs, '', '', true, '400').patch.reqIdlePct === 400 && S.classReqPatch(fs, '', '', true, '50').error,
+       'F10 400 saves; 50 is refused');
+    const g = read('game.js'), l1 = read('learn.js'), l2 = read('learn2.js');
+    ok(/now - lastInputTime > afkMs\(\)/.test(g) && /now - lastProgressTime < idleMs\(\)/.test(g)
+       && !/> AFK_THRESHOLD|< IDLE_THRESHOLD/.test(g.replace(/^\s*\/\/.*$/gm, '')), 'F11 game.js: break screen and credit read the stretched windows');
+    for (const [f, c] of [['learn.js', l1], ['learn2.js', l2]])
+        ok(/> learnIdleMs\(\);/.test(c) && /\) > learnIdleMs\(\);/.test(c)
+           && !/> LEARN_IDLE_THRESHOLD/.test(c.replace(/^\s*\/\/.*$/gm, '')), `F12 ${f}: School's idle reads the stretched window`);
+    const t = read('teach.js');
+    ok(/classReqPatch\(FS, \$\('cs-sp'\)\.value, \$\('cs-ac'\)\.value, true, \$\('cs-idle'\)\.value\)/.test(t)
+       && /idle: \$\('stu-idle'\)\.value/.test(t), 'F13 Teach saves the idle wait from the class and the student');
+}
+
 console.log('\nD — ⚠️ THE STUDENT NEVER SEES A PERCENTAGE');
 for (const f of ['learn.js', 'learn2.js', 'game.js']) {
     const code = read(f).replace(/^\s*\/\/.*$/gm, '');

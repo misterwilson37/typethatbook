@@ -1,7 +1,9 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-<!-- teach.html v0.3.0 — Round 168: Manage and School tools sections (framed Admin / Reports).
+<!-- teach.html v0.4.0 — Round 172: "Idle wait (%)" on the student page; Round 171e's lost-minutes
+     summary dialog.
+     teach.html v0.3.0 — Round 168: Manage and School tools sections (framed Admin / Reports).
      teach.html v0.1.0 — Round 167. ONE STAFF PAGE: TODAY → CLASS → STUDENT, CROSS-LINKED.
      Jake, 2026-11-12: *"At some point, I need to redo how reports and admin works... Class control
      is one place but student progress is in another."* And the brief: Today shows who is typing,
@@ -211,6 +213,8 @@
                         <input id="stu-sp" type="number" min="25" max="200" step="5"></div>
                     <div class="field"><label for="stu-ac">Accuracy requirement (%)</label>
                         <input id="stu-ac" type="number" min="25" max="200" step="5"></div>
+                    <div class="field"><label for="stu-idle" title="How long a pause still counts as typing. 300 = three times as long before the clock stops and the break screen appears.">Idle wait (%)</label>
+                        <input id="stu-idle" type="number" min="100" max="1000" step="50"></div>
                     <div class="field"><button id="stu-req-save">Save requirements</button></div>
                     <div class="spacer"></div>
                     <div class="field"><button id="stu-wipe" class="danger" title="Remove TODAY's runs, minutes and lesson progress. Their open page resets within seconds.">Wipe today…</button></div>

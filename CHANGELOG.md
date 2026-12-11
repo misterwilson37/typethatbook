@@ -14500,6 +14500,51 @@ Moved verbatim. Nothing deleted.
 //           and forgiving case would make every capital drill unfailable.
 ```
 
+### game.js v3.59.0 — archived by Round 172, 8-entry budget
+
+Moved verbatim. Nothing deleted.
+
+```
+// v3.59.0 — Round 153: ⭐ SIDE HANDS IN LIBRARY — the twin of learn.js v2.52.x. ⚙ →
+//           Hand Guide → "Show hands": Off / Beside the words / Beside the keyboard /
+//           Both. The target finger lights in its row colour with the character on the
+//           back of the hand (SHIFT on the other pinky, SPACE on both thumbs).
+//           ⚠️ SAME CHOICE, SAME PLACE AS SCHOOL: keyboard.js v1.3.0 owns the
+//           vocabulary and the 7-day localStorage cache, and the account copy is
+//           users/{uid}/profile/info.handGuide — so a setting made in School is
+//           already on in Library. ⚠️ ZERO EXTRA READS HERE: profileInfo is already
+//           the session's one read of that document (see loadProfileInfo()).
+//           ⚠️ INDEPENDENT OF "Show fingers": that toggle is the older sliding
+//           fingertip dot and keeps its own rainbow/colour options; this is a
+//           separate picture and neither switches the other.
+//           ⚠️ "BESIDE THE WORDS" NARROWS THE TEXT COLUMN to 700px while it is on
+//           (style.css v3.11.0), because the classic column is 80% wide and leaves
+//           no margin to put a hand in. ADVENTURE has no text column, so there the
+//           words-side hands stay away and only "beside the keyboard" shows.
+//           Hidden below 1000px wide, where there is no room.
+```
+
+### learn.js v2.52.0 — archived by Round 172, 8-entry budget
+
+Moved verbatim. Nothing deleted.
+
+```
+// v2.52.0 — Round 152: ⭐ SIDE HANDS. An optional pair of hands beside the words
+//           and/or beside the keyboard, the target finger lit in its row colour with
+//           the character on the back of the hand (SHIFT on the other pinky for a
+//           capital, SPACE on both for the space bar). For students who need more
+//           than the sliding fingertip dot. ⚙ Settings → "Show hands": Off / Beside
+//           the words / Beside the keyboard / Both.
+//           ⚠️ THE CHOICE FOLLOWS THE STUDENT: written to
+//           users/{uid}/profile/info.handGuide (the document Library's view mode
+//           lives in; the rules already allow it) and cached in localStorage for 7
+//           days. COST: one extra read of that document per student per machine per
+//           week, ZERO while the cache is fresh. Opening Settings reads nothing.
+//           ⚠️ settings-panel.js STILL SAVES NOTHING — it calls onChange and THIS
+//           file does the write (see its contract). keyboard.js v1.2.0 draws the
+//           hands from getFingerInfo()/FINGER_COLORS: there is no second finger map.
+```
+
 ### game.js v3.58.0 — archived by Round 171, 8-entry budget
 
 Moved verbatim. Nothing deleted.

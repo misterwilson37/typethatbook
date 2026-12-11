@@ -422,11 +422,11 @@ ok(gameIncs === 1,
 // the keyboard" (AFK, just below); lastProgressTime means "this moment is paid",
 // and only new ground stamps it. A pay gate back on lastInputTime re-opens the
 // h-backspace farm — see tests/retype-farm-test.mjs.
-ok(/if \(lastProgressTime && now - lastProgressTime < IDLE_THRESHOLD(?:\)| &&)/.test(gameSrc2),
+ok(/if \(lastProgressTime && now - lastProgressTime < (?:IDLE_THRESHOLD|idleMs\(\))(?:\)| &&)/.test(gameSrc2),
    '⚠️ game.js: the tick is gated on lastProgressTime being set — no free seconds ' +
    'before the first keystroke of a sprint, and none for re-typed ground');
 
-ok(/if \(lastInputTime && now - lastInputTime > AFK_THRESHOLD/.test(gameSrc2),
+ok(/if \(lastInputTime && now - lastInputTime > (?:AFK_THRESHOLD|afkMs\(\))/.test(gameSrc2),
    '⚠️ game.js: the AFK check is guarded too — unguarded, `now - 0` auto-pauses ' +
    'every sprint before a key is pressed');
 
@@ -437,7 +437,7 @@ ok(/if \(lastInputTime && now - lastInputTime > AFK_THRESHOLD/.test(gameSrc2),
 // ⚠️ ROUND 134: COMMENT LINES may now sit between the paint and the gate (the
 // lesson gate's explanation). The ORDER is the property and it is unchanged, so
 // only `//` lines are allowed in between — any code there still fails this.
-ok(/\n    updateTimerUI\(\);\n\n(?:    \/\/[^\n]*\n)*    if \(lastProgressTime && now - lastProgressTime < IDLE_THRESHOLD/.test(gameSrc2),
+ok(/\n    updateTimerUI\(\);\n\n(?:    \/\/[^\n]*\n)*    if \(lastProgressTime && now - lastProgressTime < (?:IDLE_THRESHOLD|idleMs\(\))/.test(gameSrc2),
    '⚠️ game.js paints the readout ABOVE the idle gate — inside it, students see ' +
    'game.html\'s hardcoded "Daily 0:00" placeholder until they type');
 
