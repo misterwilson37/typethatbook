@@ -36,6 +36,12 @@
         button:disabled { opacity: .5; cursor: default; }
         button.primary { background: var(--accent); border-color: var(--accent); color: #000; font-weight: bold; }
         button.danger { color: var(--bad); border-color: var(--bad); background: transparent; }
+        /* Round 171e — the Find lost minutes summary. */
+        dialog#lost-dialog { background: var(--surface-1); color: var(--ink); border: 1px solid var(--rule-strong);
+                             border-radius: 8px; padding: 20px 24px; max-width: 30em; }
+        dialog#lost-dialog::backdrop { background: rgba(0, 0, 0, .6); }
+        dialog#lost-dialog h3 { margin: 0 0 10px; color: var(--ink-bright); }
+        dialog#lost-dialog .bar { justify-content: flex-end; margin-top: 16px; }
         select, input { background: var(--surface-1); color: var(--ink); border: 1px solid var(--rule-strong);
                         border-radius: 5px; padding: 5px 8px; }
         input[type=number] { width: 6em; }
@@ -163,6 +169,15 @@
                 <tbody id="class-body"></tbody>
             </table>
             <div id="class-lost-out" class="card hidden"></div>
+            <dialog id="lost-dialog">
+                <h3 id="lost-dialog-title">Lost minutes</h3>
+                <p id="lost-dialog-text"></p>
+                <p class="hint" id="lost-dialog-hint"></p>
+                <div class="bar">
+                    <button id="lost-look">Look them over first</button>
+                    <button id="lost-go" class="primary">Restore all checked</button>
+                </div>
+            </dialog>
         </section>
 
         <!-- ═══ MANAGE (Round 168) — Admin's own panels, framed in Teach until each moves here ═══ -->

@@ -4,8 +4,7 @@
 >
 > **130 harnesses pass** (new: `lost-day-test.mjs`, `lost-minutes-test.mjs`), and all 104 rules tests.
 >
-> ⚠️ **Deployed state:** rules **v2.21.0 are NOT yet published** — Jake must paste them. Until then
-> only layer 1 (the pages) protects a day. Bump `appVersion.nonce` with this deploy.
+> ✅ **Deployed state:** rules **v2.21.0 are published** (Jake, Round 171) — both layers protect a day. Bump `appVersion.nonce` with this deploy.
 >
 > ⚠️⚠️ **Round 171: A PAGE MAY NOT SAVE A DAY TOTAL FOR A DAY IT HAS NOT READ.** Every page writes
 > its source's triple as an ABSOLUTE number. `statsSeededDay` (game.js, learn.js, learn2.js) and

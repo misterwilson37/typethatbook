@@ -205,15 +205,30 @@ check(!csv2.some(l => /Not mine/.test(l)), 'no class that is not mine');
   const lostText = await page.innerText('#class-lost-out tbody');
   check((await page.$$('#class-lost-out tbody tr')).length === 1 && /Ann Able/.test(lostText) && /0m 0s/.test(lostText) && /12m 56s/.test(lostText),
         'the zeroed Library day is listed: 0m 0s on record, 12m 56s in its runs');
-  check(!(await page.evaluate(() => window.__writes.length)), 'finding writes nothing');
+  // ⭐ 171e — the summary dialog opens over the list; "Look them over first" closes it, changing nothing.
+  await page.waitForSelector('#lost-dialog[open]');
+  const sum = await page.innerText('#lost-dialog');
+  check(/Found 12m 56s for 1 student total/.test(sum) && /1 day/.test(sum), 'a summary dialog says Found 12m 56s for 1 student');
+  check(await page.evaluate(() => document.activeElement && document.activeElement.id === 'lost-look'), 'the dialog\'s focus is on the safe choice');
+  await page.click('#lost-look');
+  check(await page.evaluate(() => !document.getElementById('lost-dialog').open), '"Look them over first" closes the dialog');
+  check(!(await page.evaluate(() => window.__writes.length)), 'finding (and looking) writes nothing');
+  // Find again, and this time restore from the dialog — it IS the confirmation, no second prompt.
   page.once('dialog', d => d.accept());
-  await page.click('#lost-restore');
+  await page.click('#class-lost');
+  await page.waitForSelector('#lost-dialog[open]');
+  let extra = 0;
+  const noMore = d => { extra++; d.dismiss(); };
+  page.on('dialog', noMore);
+  await page.click('#lost-go');
   await page.waitForFunction(() => /Restored 1 day/.test(document.getElementById('lost-msg').textContent));
   const after = await page.evaluate((P) => window.__store.get(`typing_logs/a_${P}`), P);
   check(after.secondsLibrary === 776 && after.charsLibrary === 2354 && after.secondsSchool === 60 && /0s → 776s/.test(after.restoreNote),
         'Restore raises Library to 776s, leaves School alone, and notes what it was');
   const w2 = await page.evaluate(() => window.__writes);
   check(w2.some(x => x.path === 'users/a' && x.data.logsChangedDay === P), 'and stamps the student so their week re-reads the day');
+  page.off('dialog', noMore);
+  check(!extra, 'restoring from the dialog asks nothing more');
 }
 await page.waitForTimeout(2000);
 // Round 168 — Manage and School tools frame Admin's and Reports' own pages in embed mode.

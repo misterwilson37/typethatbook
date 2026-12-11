@@ -1,3 +1,5 @@
+// teach.js v0.6.0 — Round 171e: when Find lost minutes finishes, the page scrolls to its list and a
+// summary dialog offers "Look them over first" or "Restore all checked".
 // teach.js v0.5.1 — Round 171c: Find lost minutes looks runs up by student and day (a run's class
 // stamp can be empty or stale, and those days were missed); Arcade time no longer trips ⏸ idle.
 // teach.js v0.5.0 — Round 171: FIND LOST MINUTES on the class view — days whose recorded time is
@@ -51,7 +53,7 @@ import { formatTime, datesInRange, rangePreset, dayRow, idleSuspect, rollUp, toC
 import { isTombstone } from './day-wipe.js';
 import { findLostDays, restorePatch, MIN_GAP_SECONDS } from './lost-minutes.js';
 
-export const TEACH_VERSION = '0.5.1';
+export const TEACH_VERSION = '0.6.0';
 
 const FS = { collection, getDocs, query, where, doc, getDoc, setDoc, updateDoc, deleteDoc,
              deleteField, serverTimestamp };
@@ -596,13 +598,13 @@ function renderLost(lost, noRecord, read) {
     const out = $('class-lost-out');
     const who = uid => { const r = classRows.find(x => x.uid === uid); return r ? r.name : uid; };
     const where = s => s === 'school' ? 'School' : 'Library';
-    const head = `<h3>Lost minutes</h3><div class="hint">Read ${read.toLocaleString()} run records. A day is listed when its recorded
+    const head = `<h3 id="lost-head">Lost minutes</h3><div class="hint">Read ${read.toLocaleString()} run records. A day is listed when its recorded
         Library or School time is at least ${MIN_GAP_SECONDS / 60} minute below that day's own runs — the mark a page left when
         it saved without reading the day first (fixed in Round 171). Restoring only ever raises a day, to what its runs show.
         Arcade keeps no runs and cannot be checked.</div>`;
     const extra = noRecord.length ? `<div class="hint">${noRecord.length} day${noRecord.length === 1 ? ' has' : 's have'} runs but no day record at all
         (${noRecord.map(r => esc(who(r.uid)) + ' ' + r.date).join(', ')}) — those can't be created from here.</div>` : '';
-    if (!lost.length) { out.innerHTML = head + '<div class="msg ok">No lost days found in this range.</div>' + extra; return; }
+    if (!lost.length) { out.innerHTML = head + '<div class="msg ok">No lost days found in this range.</div>' + extra; showLostSummary(lost); return; }
     out.innerHTML = head + `<table><thead><tr><th><input type="checkbox" id="lost-all" checked></th><th>Student</th><th>Day</th><th>Where</th>
         <th class="num">On record</th><th class="num">Runs show</th><th class="num">Restore to</th></tr></thead><tbody>${lost.map((r, i) => `
         <tr><td><input type="checkbox" class="lost-pick" data-i="${i}" checked></td><td>${studentLink(r.uid, who(r.uid))}</td>
@@ -611,14 +613,41 @@ function renderLost(lost, noRecord, read) {
         </tbody></table><div class="bar"><button id="lost-restore" class="primary">Restore checked</button></div><div class="msg" id="lost-msg"></div>` + extra;
     $('lost-all').onchange = e => out.querySelectorAll('.lost-pick').forEach(c => c.checked = e.target.checked);
     $('lost-restore').onclick = () => restoreLost();
+    showLostSummary(lost);
 }
 
-async function restoreLost() {
+// ⭐ Round 171e — Jake: "jump down to the Lost Minutes header and give me a modal with the summary —
+// Found x minutes for y students — then the option of eyeballing them first or restoring the
+// checked from there." The modal IS the confirmation for its Restore; closing it (button, Esc)
+// changes nothing and leaves the list to review, whose own Restore button still asks.
+function showLostSummary(lost) {
+    const head = $('lost-head');
+    if (head) head.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    const dlg = $('lost-dialog');
+    if (!dlg || typeof dlg.showModal !== 'function') return;
+    const secs = lost.reduce((a, r) => a + r.gap, 0);
+    const kids = new Set(lost.map(r => r.uid)).size;
+    $('lost-dialog-title').textContent = lost.length ? 'Lost minutes found' : 'No lost minutes';
+    $('lost-dialog-text').textContent = lost.length
+        ? `Found ${formatTime(secs)} for ${kids} student${kids === 1 ? '' : 's'} total, across ${lost.length} day${lost.length === 1 ? '' : 's'}.`
+        : 'Every day in this range matches its own runs. Nothing to restore.';
+    $('lost-dialog-hint').textContent = lost.length
+        ? 'Restoring raises each checked day to what its own runs show — never lowers one — and marks the day with what it was. Look them over first to untick any.'
+        : '';
+    $('lost-go').classList.toggle('hidden', !lost.length);
+    $('lost-look').textContent = lost.length ? 'Look them over first' : 'Close';
+    $('lost-look').onclick = () => dlg.close();
+    $('lost-go').onclick = () => { dlg.close(); restoreLost(true); };
+    dlg.showModal();
+    $('lost-look').focus();   // the safe choice, so Enter out of habit changes nothing
+}
+
+async function restoreLost(confirmed = false) {
     const picks = [...$('class-lost-out').querySelectorAll('.lost-pick:checked')].map(c => lostRows[Number(c.dataset.i)]);
     const msg = $('lost-msg');
     if (!picks.length) { msg.className = 'msg bad'; msg.textContent = 'Nothing checked.'; return; }
     const added = picks.reduce((a, r) => a + r.gap, 0);
-    if (!confirm(`Restore ${picks.length} day${picks.length === 1 ? '' : 's'}, adding ${formatTime(added)} in all?\n\n`
+    if (!confirmed && !confirm(`Restore ${picks.length} day${picks.length === 1 ? '' : 's'}, adding ${formatTime(added)} in all?\n\n`
         + `Each day is raised to what its own runs show and never lowered. Each changed day is marked with what it was.`)) return;
     msg.className = 'msg'; msg.textContent = 'Restoring…';
     let done = 0, skipped = 0, failed = 0, lastErr = '';

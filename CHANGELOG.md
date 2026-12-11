@@ -40,6 +40,8 @@ student's older days to save reads, and a teacher change to a PAST day only clea
 midnight — so after a restore the student still saw the old minutes. The account listener (which
 runs before the week is read) now drops that copy when a past day changes (`day-wipe.js` v1.3.0).
 
+
+**Find lost minutes ends with a summary (171e, teach.js v0.6.0).** When the search finishes, the page scrolls to the Lost minutes list and a dialog says "Found Xm Ys for N students total, across D days". *Look them over first* (the default, also Esc) closes it and changes nothing; *Restore all checked* restores straight from it, as the dialog is the confirmation. The list's own Restore button still asks. When nothing is found, the dialog says so and offers only Close. teach-page-test covers both paths.
 **Cleaning up the past weeks — Teach → Classes → Find lost minutes** (`teach.js` v0.5.0,
 `lost-minutes.js` v1.0.0). Uses the days the class view already loaded, counts the class's run
 records first and says how many reads it will cost, then lists every past day whose Library or
