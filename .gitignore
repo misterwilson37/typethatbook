@@ -17,3 +17,6 @@ package-lock.json
 # Scratch output from the corpus harnesses and the EPUB builders in tools/.
 *.log
 /tmp/
+
+# Round 171 — Python bytecode the test suite generates (tests/auth-cleanup-test.py imports scripts/).
+__pycache__/
