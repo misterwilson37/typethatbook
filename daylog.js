@@ -744,7 +744,22 @@ export const SEEDED_DAY_KEYS = ['secondsToday', 'charsToday', 'mistakesToday',
     'secondsLibrary', 'charsLibrary', 'mistakesLibrary',
     'secondsSchool', 'charsSchool', 'mistakesSchool'];
 
-export function reseedFromRead(statsData, read, dateStr) {
+/** A copy of the day keys — what a page last READ or last WROTE for its day (its "base"). */
+export function pickDayKeys(statsData) {
+    const o = {};
+    for (const k of SEEDED_DAY_KEYS) o[k] = Math.max(0, Math.round((statsData && statsData[k]) || 0));
+    return o;
+}
+
+// ⭐ ROUND 171b — TWO COPIES OF ONE PAGE. `base` is what this tab last read or last WROTE for
+// this same day. A tab whose save the server refused (rules v2.21.0: it would have lowered the
+// day — another copy of the page saved more since) is unseeded and comes back here: what it
+// adds is only what it counted SINCE its base, never its whole stale figure. Jake, 2026-12-11:
+// a School day read 0m 19s — exactly its first run — under 12m 19s of runs; one copy saved 19s,
+// a second copy carried on to 12m 19s, and the first copy's exit save put 19s back.
+// No base (a cold load, a failed first read) or a base from another day (midnight) = zeros:
+// every counted second is this tab's own.
+export function reseedFromRead(statsData, read, dateStr, base = null) {
     if (!read || !read.ok) return false;
     const src = read.todaySources || { library: {}, school: {} };
     const server = {
@@ -753,7 +768,7 @@ export function reseedFromRead(statsData, read, dateStr) {
         secondsSchool: src.school.seconds, charsSchool: src.school.chars, mistakesSchool: src.school.mistakes,
     };
     const live = {};
-    for (const k of SEEDED_DAY_KEYS) live[k] = Math.max(0, Math.round(statsData[k] || 0));
+    for (const k of SEEDED_DAY_KEYS) live[k] = Math.max(0, Math.round((statsData[k] || 0) - ((base && base[k]) || 0)));
     for (const k of SEEDED_DAY_KEYS) statsData[k] = (server[k] || 0) + live[k];
     statsData.secondsWeek  = (read.week.seconds  || 0) + live.secondsToday;
     statsData.charsWeek    = (read.week.chars    || 0) + live.charsToday;

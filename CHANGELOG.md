@@ -23,6 +23,13 @@ field already on a day (seconds, characters, mistakes; flat and per source). Sta
 today, delete a run, set a day's time, restore — go through the staff branch and are unaffected.
 **⚠️ Publish the rules for this layer to take effect.**
 
+**Two copies of one page (171b).** A second case Jake found: a School day read **0m 19s** —
+exactly its first run — under 12m 19s of runs. One copy of the page saved 19s, a second copy
+carried the day to 12m 19s, and the first copy's exit save put 19s back. The rules floor now
+refuses that save; the refused copy then re-reads and adds only what it counted since its own last
+save (`daylog.js` `pickDayKeys()` and the `base` argument of `reseedFromRead()`), so neither copy's
+minutes are lost. Arcade does the same on a refused save.
+
 **Cleaning up the past weeks — Teach → Classes → Find lost minutes** (`teach.js` v0.5.0,
 `lost-minutes.js` v1.0.0). Uses the days the class view already loaded, counts the class's run
 records first and says how many reads it will cost, then lists every past day whose Library or

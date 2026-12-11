@@ -14,6 +14,9 @@
 > PATH THAT SEEDS statsData FROM THE SERVER MUST SET `statsSeededDay`**, or the next flush re-reads
 > and ADDS the server's figure a second time (`lost-day-test` C5/C6 count them). Rules v2.21.0 add
 > the floor: a student write may not lower a day field.
+> ⭐ **171b — two copies of a page:** a refused save (the floor) sets `statsSeededDay = null`; the
+> re-read subtracts `seedBase` (what this tab last read or WROTE, advanced after every landed save)
+> so only its own new seconds are added. Without the base, its already-saved time counts twice.
 >
 > ⭐ Teach → Classes → **Find lost minutes** (`lost-minutes.js`) restores days already hit, raise-only,
 > to their own runs. ⚠️ It is NOT the reconcile Jake torched (that moved days DOWN to sessions too);

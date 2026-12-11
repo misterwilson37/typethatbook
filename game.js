@@ -126,7 +126,7 @@ import { showReceipt } from "./receipt.js";
 // and are used by nothing shipped — v3.34.0 reverted the projection. Leaving the
 // import in would make it one keystroke to re-enable a grade computed from
 // records known to overlap. See HANDOFF §0.0 before touching this line.
-import { readWeek, invalidateWeek, applyWeekToStats, reseedFromRead, dayLogPayloadFor, SOURCE_SPLIT_CUTOVER, DAYLOG_VERSION,
+import { readWeek, invalidateWeek, applyWeekToStats, reseedFromRead, pickDayKeys, dayLogPayloadFor, SOURCE_SPLIT_CUTOVER, DAYLOG_VERSION,
          carryOverPlan, carryOverPayloadFor, sourceTotalsOf, weekStartOf,
          teacherChangedSince, ackTeacherChange, clearDayCache } from "./daylog.js";
 import { qualifyingChars, VARIETY_FLOOR_VERSION } from "./variety-floor.js";
@@ -1809,7 +1809,7 @@ async function loadUserStats() {
         }
 
         applyWeekToStats(statsData, read, dateStr);
-        statsSeededDay = dateStr;   // Round 171
+        markSeeded(dateStr);   // Round 171
 
         // ⚠️ SAVED ONLY HERE — after the authoritative read, never from the live
         // counter and never from a merge. See the warning in hud.js.
@@ -1851,7 +1851,7 @@ async function loadUserStats() {
             const _fresh = await readWeek({ db, doc, getDoc, uid: currentUser.uid, dateStr, weekStartDay: goals.weekStartDay });
             if (_fresh.ok) {
                 applyWeekToStats(statsData, _fresh, dateStr);
-                statsSeededDay = dateStr;   // Round 171
+                markSeeded(dateStr);   // Round 171
                 captureStatsBaseline();
                 hudCacheSave({ todaySeconds: statsData.secondsToday,
                                weekSeconds:  statsData.secondsWeek,
@@ -1894,17 +1894,22 @@ function captureStatsBaseline() {
 // is written ONLY for this day; any other (never read, or rolled over at midnight)
 // re-reads first and writes nothing if that read fails. daylog.js reseedFromRead().
 let statsSeededDay = null;
+// ⭐ Round 171b — what this tab last READ or WROTE for `seedBaseDay` (daylog.js pickDayKeys()).
+// A refused save (another copy of the page saved more since) re-reads and adds only what this
+// tab counted since its base — never its whole stale figure.
+let seedBase = null, seedBaseDay = null;
+function markSeeded(dateStr) { statsSeededDay = dateStr; seedBase = pickDayKeys(statsData); seedBaseDay = dateStr; }
 
 // ⭐ Round 171 — re-read today and fold this tab's own counting on top. See
 // daylog.js reseedFromRead(). false = the read failed: write no day total.
 async function reseedToday(dateStr) {
     try {
         const read = await readWeek({ db, doc, getDoc, uid: currentUser.uid, dateStr, weekStartDay: goals.weekStartDay });
-        if (!reseedFromRead(statsData, read, dateStr)) {
+        if (!reseedFromRead(statsData, read, dateStr, seedBaseDay === dateStr ? seedBase : null)) {
             console.warn('[TTB] Day-log read failed — today\'s total NOT written; kept locally, will retry.');
             return false;
         }
-        statsSeededDay = dateStr;
+        markSeeded(dateStr);
         captureStatsBaseline();
         return true;
     } catch (e) { console.warn('[TTB] Day-log reseed failed:', e); return false; }
@@ -2094,7 +2099,7 @@ async function retroactiveSaveGuestSession(user) {
         } : null, dateStr, weekStart);
         // ⭐ Round 171 — a merge against a REAL read is a seed; against a failed one it is not,
         // and the flush below then re-reads before it may write a day total.
-        if (read.ok) statsSeededDay = dateStr;
+        if (read.ok) markSeeded(dateStr);
 
         // ⚠️ THE SPRINTS COME ACROSS TOO, AND THAT IS THE "in the record" HALF.
         // The merge above fixes the TOTAL; without this the day would still
@@ -5169,6 +5174,7 @@ async function _flushAllInner(reason, final = false) {
                    chars:    statsData.charsLibrary,
                    mistakes: statsData.mistakesLibrary },
         });
+        const wroteBase = pickDayKeys(statsData);   // Round 171b — what this write says
         // ⚠️ THE LEDGER IS WRITTEN FIRST, AND THE ORDER IS THE SAFETY ARGUMENT.
         // See logdays.js: a ledger entry with no log behind it costs one wasted
         // read — which is precisely what every day costs today. A log with no
@@ -5189,6 +5195,7 @@ async function _flushAllInner(reason, final = false) {
                 ...payload,
                 lastUpdated: new Date()
             }, { merge: true });
+            seedBase = wroteBase; seedBaseDay = today;   // Round 171b — the server now holds this
             // ⚠⚠ §READS / daylog.js v1.6.0 — THE MEMO MUST BE DROPPED THE MOMENT THIS
             // LANDS. readWeek() is memoised per page load; a caller later in this same
             // load would otherwise be handed the pre-write week and paint a total that
@@ -5215,7 +5222,12 @@ async function _flushAllInner(reason, final = false) {
             // live counter. loadUserStats() is that place. Writing it from here
             // would cache this tab's opinion of the day and hand it to the next
             // page load as though the server had said it.
-        } catch (e) { ok = false; console.warn(`Log flush failed (${reason}):`, e); }
+        } catch (e) {
+            ok = false; console.warn(`Log flush failed (${reason}):`, e);
+            // ⭐ Round 171b — REFUSED (rules v2.21.0: it would lower the day, so another copy of
+            // this page saved more since). Re-read next flush and add only our own new seconds.
+            if (e && e.code === 'permission-denied') statsSeededDay = null;
+        }
     }
 
     // 3. Week/day rollup.

@@ -24,9 +24,12 @@
 //       server seed marks statsSeededDay, and a failed guest merge does not.
 //   D — GREP, arcade.html: a flush for a day it did not read re-reads first.
 //   E — GREP, firestore.rules v2.21.0: the student branch carries the floor.
+//   F — ⭐ Round 171b, TWO COPIES OF SCHOOL (Jake's 12-10: 0m 19s on record — exactly its first
+//       run — under 12m 19s of runs). The stale copy's exit save is refused by the floor; it
+//       then re-reads and adds only what it counted since its own last save.
 
 import { readFileSync } from 'fs';
-import { reseedFromRead, readWeek, invalidateWeek, clearDayCache, SEEDED_DAY_KEYS }
+import { reseedFromRead, pickDayKeys, readWeek, invalidateWeek, clearDayCache, SEEDED_DAY_KEYS }
     from '../daylog.js';
 
 globalThis.localStorage = globalThis.localStorage || (() => {
@@ -124,16 +127,22 @@ for (const f of ['game.js', 'learn.js', 'learn2.js']) {
        /seeded = statsSeededDay === today \|\| await reseedToday\(today\);/.test(flush || ''), true);
     eq(`C4 ${f}: an unwritten day fails the flush (WAL kept, retried)`,
        /if \(!seeded\) ok = false;/.test(flush || ''), true);
-    const applies = [...src.matchAll(/applyWeekToStats\(statsData, (\w+), dateStr\);\n\s*statsSeededDay = dateStr;/g)].length;
+    const applies = [...src.matchAll(/applyWeekToStats\(statsData, (\w+), dateStr\);\n\s*markSeeded\(dateStr\);/g)].length;
     const allApplies = [...src.matchAll(/applyWeekToStats\(statsData, \w+, dateStr\);/g)].length;
     eq(`C5 ${f}: every server seed marks the day (${allApplies})`, applies, allApplies);
     eq(`C6 ${f}: ⚠️ a guest merge marks it ONLY on a real read`,
-       /\} : null, dateStr, weekStart\);\n(?:\s*\/\/.*\n)*\s*if \(read\.ok\) statsSeededDay = dateStr;/.test(src), true);
+       /\} : null, dateStr, weekStart\);\n(?:\s*\/\/.*\n)*\s*if \(read\.ok\) markSeeded\(dateStr\);/.test(src), true);
     const re = between(src, 'async function reseedToday(', '\n}\n') || '';
     eq(`C7 ${f}: reseedToday marks the day only after a successful fold`,
-       re.indexOf('reseedFromRead(statsData') >= 0 && re.indexOf('reseedFromRead(statsData') < re.indexOf('statsSeededDay = dateStr'), true);
-    eq(`C8 ${f}: nothing else assigns statsSeededDay a day`,
-       [...src.matchAll(/statsSeededDay = (?!dateStr;|null;)/g)].length, 0);
+       re.indexOf('reseedFromRead(statsData') >= 0 && re.indexOf('reseedFromRead(statsData') < re.indexOf('markSeeded(dateStr)'), true);
+    eq(`C8 ${f}: only markSeeded() gives statsSeededDay a day`,
+       [...src.matchAll(/statsSeededDay = (?!dateStr;|null;)/g)].length + [...src.matchAll(/statsSeededDay = dateStr;/g)].length, 1);
+    eq(`C9 ${f}: ⭐ 171b the re-read subtracts this tab's base for the same day`,
+       /reseedFromRead\(statsData, read, dateStr, seedBaseDay === dateStr \? seedBase : null\)/.test(re), true);
+    const okAt = flush ? flush.search(/\}, \{ merge: true \}\);\s*seedBase = wroteBase; seedBaseDay = today;/) : -1;
+    eq(`C10 ${f}: ⭐ 171b a landed save becomes the base`, okAt >= 0 && okAt > logWrite, true);
+    eq(`C11 ${f}: ⭐ 171b a refused save unseeds the tab`,
+       /if \(e && e\.code === 'permission-denied'\) statsSeededDay = null;/.test(flush || ''), true);
 }
 
 console.log('\nD — arcade.html');
@@ -159,6 +168,32 @@ console.log('\nE — firestore.rules');
     for (const k of ['seconds', 'chars', 'mistakes'])
         for (const s of ['', 'Library', 'School', 'Arcade'])
             eq(`E3 floor covers ${k}${s}`, fn.includes(`noDrop('${k}${s}')`), true);
+}
+
+console.log('\nF — two copies of School (12-10)');
+{
+    const D = '2026-12-10';
+    const serverWith = (school) => ({ ok: true, weekStart: '2026-12-05',
+        today: { seconds: school, chars: 0, mistakes: 0 },
+        todaySources: { library: { seconds: 0, chars: 0, mistakes: 0 }, school: { seconds: school, chars: 0, mistakes: 0 } },
+        week: { seconds: 700 + school, chars: 0, mistakes: 0 } });
+    // Copy A reads the day (nothing yet), types run 3's first 19 s and saves them.
+    const A = zeros(); reseedFromRead(A, serverWith(0), D);
+    A.secondsSchool += 19; A.secondsToday += 19;
+    let baseA = pickDayKeys(A);                       // A's save landed: 19 s
+    // Copy B opens, reads 19 s, and carries the day to 12m 19s.
+    const B = zeros(); reseedFromRead(B, serverWith(19), D);
+    B.secondsSchool += 720;
+    eq('F1 copy B saves 12m 19s', B.secondsSchool, 739);
+    // A, still open, counts 5 more seconds; its save of 24 s would LOWER 739 — the floor refuses it.
+    A.secondsSchool += 5; A.secondsToday += 5;
+    eq('F2 ⚠️ A on its own would have written 24 s over 12m 19s', A.secondsSchool, 24);
+    eq('F3 ⭐ A re-reads and adds ONLY its 5 new seconds: 744, not 763 and not 24',
+       [reseedFromRead(A, serverWith(739), D, baseA), A.secondsSchool], [true, 744]);
+    // Without a base (the Round 171 arithmetic) the 19 s already saved would count twice.
+    const A2 = zeros(); A2.secondsSchool = 24;
+    reseedFromRead(A2, serverWith(739), D, null);
+    eq('F4 (why the base matters: without it the saved 19 s count twice)', A2.secondsSchool, 763);
 }
 
 console.log(`\n${pass} passing, ${fail} failing.`);

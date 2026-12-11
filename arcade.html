@@ -1321,6 +1321,9 @@ async function flushArcadeSeconds() {
         // ARCADE_SECONDS and go in the next flush; a dropped write must cost a
         // student nothing.
         console.warn('[arcade] could not bank seconds:', e.message);
+        // ⭐ Round 171b — refused (rules v2.21.0: another tab banked more today). Re-read the
+        // base next flush; the seconds banked here are kept and go on top of it.
+        if (e && e.code === 'permission-denied') ARCADE_BASE_DAY = null;
     }
 }
 
