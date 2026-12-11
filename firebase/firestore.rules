@@ -1,6 +1,15 @@
 rules_version = '2';
 
-// firestore.rules v2.20.0 — TypeThatBook
+// firestore.rules v2.21.0 — TypeThatBook
+//
+// v2.21.0 — ROUND 171: A STUDENT'S OWN WRITE MAY NOT LOWER A DAY. On typing_logs, the
+//           student branch of `update` now requires every time field already on the
+//           document (seconds/chars/mistakes, flat and per source) to stay the same or
+//           go up. A page that had not read today used to write its own small number —
+//           or zero — over the whole day (Jake, 2026-12-11: 12m 56s of runs, 0m 0s on
+//           the record). The pages no longer do that (daylog.js reseedFromRead()); this
+//           is the floor under them. Staff corrections (Wipe today, delete a run, set a
+//           day's time, restore lost minutes) use the staff branch and are unaffected.
 //
 // v2.20.0 — ROUND 168: the staff change-stamp may carry `progressChangedAt` (server time
 //           only) — "this student's lesson records changed" (a deleted run, cleared mastery),
@@ -741,6 +750,21 @@ service cloud.firestore {
     // mention. Every one of the six fields, IF PRESENT, must still clear the
     // same bounds as before — this widens what shape is accepted, not what
     // values are.
+    // ⭐ v2.21.0 — ROUND 171. A field already on the day may not go DOWN (or vanish) in a
+    // student's own write. Every student writer only ever moves these up: the counters
+    // tick up, a new day is a new document, and the Overnight Rescue adds. Only staff
+    // lower a day, through the staff branch of the update rule.
+    function noDrop(f) {
+      return !(f in resource.data)
+          || (f in request.resource.data && request.resource.data[f] >= resource.data[f]);
+    }
+    function noDayFieldDrops() {
+      return noDrop('seconds') && noDrop('chars') && noDrop('mistakes')
+          && noDrop('secondsLibrary') && noDrop('charsLibrary') && noDrop('mistakesLibrary')
+          && noDrop('secondsSchool')  && noDrop('charsSchool')  && noDrop('mistakesSchool')
+          && noDrop('secondsArcade')  && noDrop('charsArcade')  && noDrop('mistakesArcade');
+    }
+
     function validDailyLog(d) {
       return d.uid is string
           && d.date is string && d.date.size() == 10
@@ -810,7 +834,8 @@ service cloud.firestore {
       allow update: if (signedIn()
                         && request.resource.data.uid == request.auth.uid
                         && validDailyLog(request.resource.data)
-                        && docId == request.auth.uid + '_' + request.resource.data.date)
+                        && docId == request.auth.uid + '_' + request.resource.data.date
+                        && noDayFieldDrops())
                     || (isStaff()
                         && readsWholeBuilding()
                         && canReadActivity(resource.data)

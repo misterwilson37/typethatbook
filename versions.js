@@ -1,5 +1,7 @@
-// versions.js v1.22.0 — reads every file's version constant out of the files as
+// versions.js v1.23.0 — reads every file's version constant out of the files as
 // actually deployed, so index.html can show a full build list.
+//
+// v1.23.0 — Round 171: SOURCES gained lost-minutes.js (Teach's Find lost minutes).
 //
 // v1.22.0 — Round 167: SOURCES gained teach.js, teach-data.js and staff-actions.js — the new
 //           Teach page and the staff writes it shares with Reports.
@@ -34,15 +36,7 @@
 // order. ⚠️ THE SORT COPIES: `results` is `_buildCache` by reference and three
 // pages call this. tests/build-list-test.mjs.
 //
-// v1.15.0 — SOURCES gained run-grade.js (ROADMAP 15), the shared grade rule that
-//           learn.js and reports.html both import. ⚠️ THE D2 RATCHET CAUGHT THE
-//           OMISSION on the first test run after the module was created — the
-//           third time it has done that (settings-panel.js, then the Round 27
-//           trio), which is exactly what it is for.
-//           ⚠️ AND THE v1.14.0 ENTRY BELOW WAS FILED IN THE WRONG PLACE — it sat
-//           between v1.8.0 and v1.7.0, so `npm run audit:versions` reported
-//           "version entries out of order" on a clean checkout. Moved up here.
-//           The audit was RIGHT and had been red in the repo as delivered.
+// ⚠️ v1.15.0's ENTRY IS IN CHANGELOG.md § ARCHIVED FILE HEADERS (Round 171, 8-entry budget).
 //
 // ⚠️ v1.14.0's ENTRY IS IN CHANGELOG.md § ARCHIVED FILE HEADERS (Round 167, 8-entry budget).
 //
@@ -126,6 +120,7 @@ const SOURCES = [
     { file: 'teach-data.js',         pattern: /\bexport\s+const\s+TEACH_DATA_VERSION\s*=\s*["']([^"']+)["']/ },
     { file: 'teach.js',              pattern: /\bexport\s+const\s+TEACH_VERSION\s*=\s*["']([^"']+)["']/ },
     { file: 'lesson-undo.js',        pattern: /\bexport\s+const\s+LESSON_UNDO_VERSION\s*=\s*["']([^"']+)["']/ },
+    { file: 'lost-minutes.js',       pattern: /\bexport\s+const\s+LOST_MINUTES_VERSION\s*=\s*["']([^"']+)["']/ },
     // Stylesheets carry theirs in a comment on line 1 as well as in a
     // body::before / body::after stamp. The comment is what we parse here,
     // because a page that doesn't load the stylesheet can still report it.
@@ -165,7 +160,7 @@ const SOURCES = [
     { file: 'index.html',            pattern: /\bconst\s+INDEX_VERSION\s*=\s*["']([^"']+)["']/ },
 ];
 
-export const VERSIONS_VERSION = '1.22.0';
+export const VERSIONS_VERSION = '1.23.0';
 
 // ⚠️ v1.13.0 — THE OLD sessionStorage KEY, KEPT ONLY TO BE CLEARED. A tab that
 // loaded v1.12.0 or earlier has a stale build list sitting in sessionStorage

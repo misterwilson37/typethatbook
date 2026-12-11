@@ -1,5 +1,40 @@
 # CHANGELOG — TypeThatBook
 
+## Round 171 — lost days: a page may not save a day it has not read
+
+**What happened.** Jake found a student's Tue 12-01 reading **0m 0s, 0 characters** while her three
+Library runs (12m 56s) sat right beside it in the drill-down. Every page saves its part of the day
+as a total ("Library = what this tab thinks today is"), so it must first READ today's figure. When
+that read failed (a Chromebook waking before its Wi-Fi, one day of the week timing out), two paths
+saved anyway: Library's sign-in merge treated the failure as "the server has nothing" and saved
+**0/0/0** over the day straight away; and any page whose load-time read failed counted from zero and
+saved its own few minutes over the whole day. School had the second path too.
+
+**Layer 1 — the pages** (`daylog.js` v1.12.0 `reseedFromRead()`; `game.js` v3.66.0, `learn.js`
+v2.58.0, `learn2.js` v0.18.0-staging, `arcade.html` v3.25.0). Each page remembers the day it last
+read. A save for any other day (never read, or past midnight) reads again first; if that fails it
+saves **no** day total, keeps its work locally and tries again next save. When the read works the
+day becomes the server's total **plus** what this tab counted. Arcade, which already refused to
+save on a failed read, now also re-reads after midnight instead of writing yesterday's base onto
+today.
+
+**Layer 2 — the rules** (`firestore.rules` v2.21.0). A student's own write may not lower any time
+field already on a day (seconds, characters, mistakes; flat and per source). Staff corrections — Wipe
+today, delete a run, set a day's time, restore — go through the staff branch and are unaffected.
+**⚠️ Publish the rules for this layer to take effect.**
+
+**Cleaning up the past weeks — Teach → Classes → Find lost minutes** (`teach.js` v0.5.0,
+`lost-minutes.js` v1.0.0). Uses the days the class view already loaded, counts the class's run
+records first and says how many reads it will cost, then lists every past day whose Library or
+School time is at least a minute below that day's own runs. Tick, Restore: each day is raised to
+what its runs show — **never lowered**, never today, deduped exactly as ⟳ Recalculate dedupes (a
+harness lifts Reports' function and compares), re-read just before writing, and marked on the day
+with what it was. A teacher-set day and Arcade minutes are left alone. Needs a building-wide staff
+account to write (as every day correction does).
+
+New harnesses `lost-day-test.mjs` (56) and `lost-minutes-test.mjs` (24); `teach-page-test` drives
+Find → Restore in Chromium; 8 new rules tests (104 pass).
+
 ## Round 170 — mastered is mastered
 
 **A mastered run never counts time again.** Jake watched a student finish the same run of unit 1,
@@ -14444,4 +14479,65 @@ Moved verbatim. Nothing deleted.
 //           child really is producing the wrong character and the banner says
 //           so. DO NOT "fix" the e.key comparison — this file teaches capitals,
 //           and forgiving case would make every capital drill unfailable.
+```
+
+### game.js v3.58.0 — archived by Round 171, 8-entry budget
+
+Moved verbatim. Nothing deleted.
+
+```
+// v3.58.0 — Round 150 (Nesmith): ⚠️⚠️⚠️ RE-TYPED GROUND IS NOT PAID. Jake: a student
+//           typed `h`, pressed Backspace, typed `h` — forever. Each `h` was a real,
+//           correct keystroke, so it paid time AND counted a character, held 100%,
+//           climbed the 🔥 streak (a leaderboard) and fooled the Library gate.
+//           isNewGround(): below `backspaceOrigin` a key is processed but earns
+//           nothing. TWO CLOCKS: lastInputTime (AFK) and lastProgressTime (pay).
+//           ⭐ Also: isRealKey() refuses script-made keys (bookmarklets);
+//           window.ttbGate is admins-only; a signed-out tab inherits the last
+//           student's gate. See tests/retype-farm-test.mjs.
+```
+
+### learn.js v2.51.0 — archived by Round 171, 8-entry budget
+
+Moved verbatim. Nothing deleted.
+
+```
+// v2.51.0 — Round 150 (Nesmith): ⚠️⚠️ RE-TYPED GROUND IS NOT PAID — twin of game.js
+//           v3.58.0. A correct key below drillBackspaceOrigin is typed but not
+//           counted: not in `chars` (the GRADED numerator — h-backspace could lift
+//           a run's WPM over the pass line), not in the day, no pay stamp. The idle
+//           space skip moves to its own clock (learnLastKeyTime) so a long honest
+//           correction cannot trigger it. Held keys type once; script-made keys are
+//           refused (isRealKey). See tests/retype-farm-test.mjs.
+```
+
+### versions.js v1.15.0 — archived by Round 171, 8-entry budget
+
+Moved verbatim. Nothing deleted.
+
+```
+// v1.15.0 — SOURCES gained run-grade.js (ROADMAP 15), the shared grade rule that
+//           learn.js and reports.html both import. ⚠️ THE D2 RATCHET CAUGHT THE
+//           OMISSION on the first test run after the module was created — the
+//           third time it has done that (settings-panel.js, then the Round 27
+//           trio), which is exactly what it is for.
+//           ⚠️ AND THE v1.14.0 ENTRY BELOW WAS FILED IN THE WRONG PLACE — it sat
+//           between v1.8.0 and v1.7.0, so `npm run audit:versions` reported
+//           "version entries out of order" on a clean checkout. Moved up here.
+//           The audit was RIGHT and had been red in the repo as delivered.
+```
+
+### daylog.js v1.4.0 — archived by Round 171, 8-entry budget
+
+Moved verbatim. Nothing deleted.
+
+```
+// v1.4.0 — ⚠️ THE OVERNIGHT RESCUE, on Jake's ruling: a child who typed as a
+//          guest and did not sign in until the next day gets those minutes
+//          credited TO THE DAY THEY HAPPENED ON, not to today. Adds
+//          carryOverPlan() and carryOverPayloadFor(). ⚠️ PRE-CUTOVER DAYS ARE
+//          REFUSED BY BOTH — adding to the shared flat triple is §3.1 with an
+//          addition in front of it. The rescue switches itself on at
+//          SOURCE_SPLIT_CUTOVER. See the block at the foot of this file, which
+//          is the argument and not just the code.
 ```

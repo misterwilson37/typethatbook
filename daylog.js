@@ -1,4 +1,7 @@
-// daylog.js v1.11.0 —
+// daylog.js v1.12.0 —
+//
+// v1.12.0 — ⭐ Round 171: reseedFromRead() — a page that has not READ today may not write a day
+//           total; when the read succeeds the day is server + this tab. See its block.
 //
 // v1.11.0 — Round 145: teacherChangedSince() and ackTeacherChange() — the student side of
 //           the teacher-change stamp (users/{uid}.logsChangedAt).
@@ -86,20 +89,13 @@
 //          SET ok:false — see the comment in the map below, and Part G of
 //          daylog-cutover-test.mjs's sibling harness logdays-test.mjs.
 //
-// v1.4.0 — ⚠️ THE OVERNIGHT RESCUE, on Jake's ruling: a child who typed as a
-//          guest and did not sign in until the next day gets those minutes
-//          credited TO THE DAY THEY HAPPENED ON, not to today. Adds
-//          carryOverPlan() and carryOverPayloadFor(). ⚠️ PRE-CUTOVER DAYS ARE
-//          REFUSED BY BOTH — adding to the shared flat triple is §3.1 with an
-//          addition in front of it. The rescue switches itself on at
-//          SOURCE_SPLIT_CUTOVER. See the block at the foot of this file, which
-//          is the argument and not just the code.
+// ⚠️ v1.4.0's ENTRY IS IN CHANGELOG.md § ARCHIVED FILE HEADERS (Round 171, 8-entry budget).
 //
 // (Older entries — v1.3.0 and before — are archived verbatim in CHANGELOG.md
 //  § ARCHIVED FILE HEADERS, per the 8-entry budget.)
 //
 
-export const DAYLOG_VERSION = "1.11.0";
+export const DAYLOG_VERSION = "1.12.0";
 
 // ═════════════════════════════════════════════════════════════════════════════
 // THE PER-SOURCE CUTOVER
@@ -706,6 +702,65 @@ export function applyWeekToStats(statsData, read, dateStr) {
     statsData.lastDate      = dateStr;
     statsData.weekStart     = read.weekStart;
     return statsData;
+}
+
+// ═════════════════════════════════════════════════════════════════════════════
+// ⭐ ROUND 171 — AN UNREAD TAB MAY NOT WRITE A DAY TOTAL. reseedFromRead().
+// ═════════════════════════════════════════════════════════════════════════════
+//
+// Jake, 2026-12-11: a student's 12-01 read 0m 0s / 0 chars in the graded
+// document while her three Library runs (12m 56s) sat untouched beside it.
+//
+// ⚠️ THE CAUSE. Every page writes its source's triple as an ABSOLUTE number
+// ("Library = what this tab thinks today is"), so a tab must first READ today's
+// figure and count up from it. Two paths skipped the read and wrote anyway:
+//   1. game.js retroactiveSaveGuestSession() runs on EVERY signed-in load. On a
+//      failed readWeek() it merged against "server has nothing" and then did a
+//      FINAL flush — Library = 0/0/0 over the day, before the child typed.
+//   2. loadUserStats() on a failed read "left the counters untouched" — which on
+//      a fresh page means ZERO — and the next flush wrote this tab's few minutes
+//      over the whole day.
+// A failed read is ordinary in a classroom: a Chromebook waking before its
+// Wi-Fi does, one of the week's days timing out.
+//
+// ⚠️ THE RULE NOW: each page remembers the day it last READ (statsSeededDay).
+// A flush for any other day — never read, or rolled over at midnight — first
+// calls readWeek() again; if that fails, it writes NO day total, keeps its work
+// in the WAL, and asks again next flush. When the read succeeds, this function
+// folds the tab's own counting in on top of the server's figure.
+//
+// ⚠️ "LIVE" IS PURE CONTRIBUTION, AND THAT IS WHAT MAKES THIS A SUM. An unseeded
+// tab's day counters started from ZERO — a cold load (hud.js's cache only
+// paints, it never seeds statsData), a failed guest merge (the guest's own
+// counting), or the midnight roll (which zeroes them). So the day keys become
+// server + live. The WEEK keys are not zero after a roll — they still hold last
+// seeding's week — so they are rebuilt as the server's week plus this tab's new
+// day contribution, never summed with their old value.
+//
+// ⚠️ THE SERVER CAN STILL REFUSE THE RESULT (rules v2.21.0: a student's write
+// may not lower a day field). This function is the reason that refusal should
+// never fire; the rule is the reason a bug here could not erase anything.
+export const SEEDED_DAY_KEYS = ['secondsToday', 'charsToday', 'mistakesToday',
+    'secondsLibrary', 'charsLibrary', 'mistakesLibrary',
+    'secondsSchool', 'charsSchool', 'mistakesSchool'];
+
+export function reseedFromRead(statsData, read, dateStr) {
+    if (!read || !read.ok) return false;
+    const src = read.todaySources || { library: {}, school: {} };
+    const server = {
+        secondsToday: read.today.seconds, charsToday: read.today.chars, mistakesToday: read.today.mistakes,
+        secondsLibrary: src.library.seconds, charsLibrary: src.library.chars, mistakesLibrary: src.library.mistakes,
+        secondsSchool: src.school.seconds, charsSchool: src.school.chars, mistakesSchool: src.school.mistakes,
+    };
+    const live = {};
+    for (const k of SEEDED_DAY_KEYS) live[k] = Math.max(0, Math.round(statsData[k] || 0));
+    for (const k of SEEDED_DAY_KEYS) statsData[k] = (server[k] || 0) + live[k];
+    statsData.secondsWeek  = (read.week.seconds  || 0) + live.secondsToday;
+    statsData.charsWeek    = (read.week.chars    || 0) + live.charsToday;
+    statsData.mistakesWeek = (read.week.mistakes || 0) + live.mistakesToday;
+    statsData.lastDate  = dateStr;
+    statsData.weekStart = read.weekStart;
+    return true;
 }
 
 

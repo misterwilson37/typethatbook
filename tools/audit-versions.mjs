@@ -1,5 +1,7 @@
-// audit-versions.mjs v1.11.0 — Round 15 (Sholes's successor), Round 17 (Linotype),
+// audit-versions.mjs v1.12.0 — Round 15 (Sholes's successor), Round 17 (Linotype),
 // Round 27 (Chicago), Round 28 (Daugherty), Round 58 (Emerson), Round 81 (Fox).
+//
+// v1.12.0 — Round 171: SOURCES mirrors versions.js v1.23.0: lost-minutes.js.
 //
 // v1.11.0 — Round 167: SOURCES mirrors versions.js v1.22.0: the Teach page's three modules.
 //
@@ -117,6 +119,7 @@ const SOURCES = [
     { file: 'teach-data.js',         pattern: /\bexport\s+const\s+TEACH_DATA_VERSION\s*=\s*["']([^"']+)["']/ },
     { file: 'teach.js',              pattern: /\bexport\s+const\s+TEACH_VERSION\s*=\s*["']([^"']+)["']/ },
     { file: 'lesson-undo.js',        pattern: /\bexport\s+const\s+LESSON_UNDO_VERSION\s*=\s*["']([^"']+)["']/ },
+    { file: 'lost-minutes.js',       pattern: /\bexport\s+const\s+LOST_MINUTES_VERSION\s*=\s*["']([^"']+)["']/ },
     { file: 'style.css',             pattern: /style\.css\s+v([0-9][^\s*]*)/ },
     { file: 'adventure.css',         pattern: /adventure\.css\s+v([0-9][^\s*]*)/ },
     { file: 'game.html',             pattern: /game\.html\s+v([0-9][^\s\->]*)/ },

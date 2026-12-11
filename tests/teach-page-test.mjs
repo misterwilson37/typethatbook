@@ -84,6 +84,7 @@ export async function updateDoc(ref, data) { window.__writes.push({ op: 'update'
   if (!store.has(ref.path)) throw new Error('no doc'); store.set(ref.path, apply(store.get(ref.path), data)); }
 export async function deleteDoc(ref) { window.__writes.push({ op: 'delete', path: ref.path }); store.delete(ref.path); }
 export function onSnapshot() { return () => {}; }
+export async function getCountFromServer(q) { const r = await getDocs(q); reads -= Math.max(1, r.size) - 1; return { data: () => ({ count: r.size }) }; }
 export const ttbMeter = { totals: () => ({ reads, writes: window.__writes.length, byPath: [{ where: 'typing_logs', reads, writes: 0, calls: 1 }] }), day: () => ({ reads: reads + 100 }) };
 window.__writes = []; window.__store = store;
 `;
@@ -179,6 +180,40 @@ const csv2 = readFileSync(await dl2.path(), 'utf8').trim().split('\n');
 check(csv2[0].endsWith('Adjusted,Class') && csv2.length === 5, 'all-my-classes CSV: one file, 4 students, Class appended');
 check(/Dee Dash.*speed 70%.*Period 2/.test(csv2[4]), 'Dee is in Period 2 with the class\'s speed 70%');
 check(!csv2.some(l => /Not mine/.test(l)), 'no class that is not mine');
+// ⭐ Round 171 — Find lost minutes. Ann's day two days ago was overwritten to 0/0/0 by a tab
+// that never read it; her three runs (12m 56s) survive. Added now so the CSV checks above
+// keep their own fixture.
+{
+  const P = ymd(new Date(now.getTime() - 2 * 86400000));
+  await page.evaluate((P) => {
+    window.__store.set(`typing_logs/a_${P}`, { uid: 'a', date: P, classId: 'c1', schoolId: 's1', displayName: 'Ann Able',
+      secondsLibrary: 0, charsLibrary: 0, mistakesLibrary: 0, secondsSchool: 60, charsSchool: 90, mistakesSchool: 1 });
+    window.__store.set('typing_sessions/lost1', { uid: 'a', date: P, classId: 'c1', schoolId: 's1', source: 'library', bookId: 'alice1',
+      sprints: [{ at: P + 'T13:32:00', seconds: 32, chars: 101, mistakes: 7 }, { at: P + 'T13:37:00', seconds: 248, chars: 723, mistakes: 30 },
+                { at: P + 'T13:45:00', seconds: 496, chars: 1530, mistakes: 115 }] });
+    window.__writes.length = 0;
+  }, P);
+  await page.fill('#class-start', P); await page.fill('#class-end', T);
+  await page.click('#class-load');
+  await page.waitForFunction(() => !document.getElementById('class-lost').disabled);
+  let asked = '';
+  page.once('dialog', d => { asked = d.message(); d.accept(); });
+  await page.click('#class-lost');
+  await page.waitForSelector('#lost-restore');
+  check(/reads 1 run record/.test(asked), 'Find lost minutes says what it will read before reading it (' + asked.split('\n').pop().slice(0, 40) + '…)');
+  const lostText = await page.innerText('#class-lost-out tbody');
+  check((await page.$$('#class-lost-out tbody tr')).length === 1 && /Ann Able/.test(lostText) && /0m 0s/.test(lostText) && /12m 56s/.test(lostText),
+        'the zeroed Library day is listed: 0m 0s on record, 12m 56s in its runs');
+  check(!(await page.evaluate(() => window.__writes.length)), 'finding writes nothing');
+  page.once('dialog', d => d.accept());
+  await page.click('#lost-restore');
+  await page.waitForFunction(() => /Restored 1 day/.test(document.getElementById('lost-msg').textContent));
+  const after = await page.evaluate((P) => window.__store.get(`typing_logs/a_${P}`), P);
+  check(after.secondsLibrary === 776 && after.charsLibrary === 2354 && after.secondsSchool === 60 && /0s → 776s/.test(after.restoreNote),
+        'Restore raises Library to 776s, leaves School alone, and notes what it was');
+  const w2 = await page.evaluate(() => window.__writes);
+  check(w2.some(x => x.path === 'users/a' && x.data.logsChangedDay === P), 'and stamps the student so their week re-reads the day');
+}
 await page.waitForTimeout(2000);
 // Round 168 — Manage and School tools frame Admin's and Reports' own pages in embed mode.
 await page.goto(`http://localhost:${PORT}/teach.html#/manage/classes`);

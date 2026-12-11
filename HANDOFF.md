@@ -1,6 +1,27 @@
 # HANDOFF — TypeThatBook
 
-> ## ▶ START HERE — written 2026-11-12 by Round 168, for whoever is next
+> ## ▶ START HERE — written 2026-12-11 by Round 171, for whoever is next
+>
+> **130 harnesses pass** (new: `lost-day-test.mjs`, `lost-minutes-test.mjs`), and all 104 rules tests.
+>
+> ⚠️ **Deployed state:** rules **v2.21.0 are NOT yet published** — Jake must paste them. Until then
+> only layer 1 (the pages) protects a day. Bump `appVersion.nonce` with this deploy.
+>
+> ⚠️⚠️ **Round 171: A PAGE MAY NOT SAVE A DAY TOTAL FOR A DAY IT HAS NOT READ.** Every page writes
+> its source's triple as an ABSOLUTE number. `statsSeededDay` (game.js, learn.js, learn2.js) and
+> `ARCADE_BASE_DAY` (arcade.html) record the day last read; a flush for any other day re-reads via
+> `reseedToday()` → daylog.js `reseedFromRead()` (server + this tab) or writes no total. ⚠️ **ANY NEW
+> PATH THAT SEEDS statsData FROM THE SERVER MUST SET `statsSeededDay`**, or the next flush re-reads
+> and ADDS the server's figure a second time (`lost-day-test` C5/C6 count them). Rules v2.21.0 add
+> the floor: a student write may not lower a day field.
+>
+> ⭐ Teach → Classes → **Find lost minutes** (`lost-minutes.js`) restores days already hit, raise-only,
+> to their own runs. ⚠️ It is NOT the reconcile Jake torched (that moved days DOWN to sessions too);
+> keep it raise-only.
+>
+> ---
+>
+> ## ▶ PREVIOUS START HERE — written 2026-11-12 by Round 168, for whoever is next
 >
 > **128 harnesses pass** (new: `lesson-undo-test.mjs`; Round 169 `victory-lap-pool-test.mjs`), and all 96 rules tests.
 >

@@ -47,7 +47,7 @@
 import { initializeTestEnvironment, assertFails, assertSucceeds }
     from '@firebase/rules-unit-testing';
 import { doc, getDoc, setDoc, updateDoc, collection, getDocs, query, where, deleteDoc,
-         serverTimestamp }
+         serverTimestamp, deleteField }
     from 'firebase/firestore';
 import { readFileSync } from 'fs';
 import assert from 'assert';
@@ -862,5 +862,56 @@ describe('progress stamp (users/{uid})', () => {
     it('⚠️ never for another building', async () => {
         const db = asTeacherEms().firestore();
         await assertFails(updateDoc(doc(db, 'users', KID_HMS), { progressChangedAt: serverTimestamp() }));
+    });
+});
+
+// ⭐ Round 171 (rules v2.21.0) — a student's own write may not lower a day.
+describe('day floor (typing_logs)', () => {
+    const ID = `${KID_EMS}_2026-12-01`;
+    beforeEach(async () => {
+        await env.withSecurityRulesDisabled(async (ctx) => {
+            await setDoc(doc(ctx.firestore(), 'typing_logs', ID), {
+                uid: KID_EMS, schoolId: EMS, classId: 'c_ems', date: '2026-12-01',
+                secondsLibrary: 776, charsLibrary: 2400, mistakesLibrary: 150,
+                secondsSchool: 300, charsSchool: 900, mistakesSchool: 20 });
+        });
+    });
+    it('a student may raise their own day', async () => {
+        const db = asKidEms().firestore();
+        await assertSucceeds(setDoc(doc(db, 'typing_logs', ID),
+            { uid: KID_EMS, date: '2026-12-01', secondsLibrary: 800, charsLibrary: 2500, mistakesLibrary: 151 }, { merge: true }));
+    });
+    it('…or rewrite it unchanged', async () => {
+        const db = asKidEms().firestore();
+        await assertSucceeds(setDoc(doc(db, 'typing_logs', ID),
+            { uid: KID_EMS, date: '2026-12-01', secondsLibrary: 776, charsLibrary: 2400, mistakesLibrary: 150 }, { merge: true }));
+    });
+    it('⚠️ THE 12-01 WRITE: an unread tab\'s 0/0/0 is refused', async () => {
+        const db = asKidEms().firestore();
+        await assertFails(setDoc(doc(db, 'typing_logs', ID),
+            { uid: KID_EMS, date: '2026-12-01', secondsLibrary: 0, charsLibrary: 0, mistakesLibrary: 0 }, { merge: true }));
+    });
+    it('⚠️ and so is a few minutes written over the whole day', async () => {
+        const db = asKidEms().firestore();
+        await assertFails(setDoc(doc(db, 'typing_logs', ID),
+            { uid: KID_EMS, date: '2026-12-01', secondsLibrary: 45, charsLibrary: 2600, mistakesLibrary: 160 }, { merge: true }));
+    });
+    it('⚠️ chars alone dropping is refused too', async () => {
+        const db = asKidEms().firestore();
+        await assertFails(setDoc(doc(db, 'typing_logs', ID),
+            { uid: KID_EMS, date: '2026-12-01', secondsLibrary: 900, charsLibrary: 10, mistakesLibrary: 150 }, { merge: true }));
+    });
+    it('⚠️ a student may not delete a field to get around it', async () => {
+        const db = asKidEms().firestore();
+        await assertFails(updateDoc(doc(db, 'typing_logs', ID), { secondsSchool: deleteField() }));
+    });
+    it('a field the day does not hold yet is free (a first Arcade write)', async () => {
+        const db = asKidEms().firestore();
+        await assertSucceeds(setDoc(doc(db, 'typing_logs', ID),
+            { uid: KID_EMS, date: '2026-12-01', secondsArcade: 30, charsArcade: 0, mistakesArcade: 0 }, { merge: true }));
+    });
+    it('staff may still lower a day (wipe, delete a run, set the time)', async () => {
+        const db = asTeacherEms().firestore();
+        await assertSucceeds(updateDoc(doc(db, 'typing_logs', ID), { secondsLibrary: 0, charsLibrary: 0, mistakesLibrary: 0 }));
     });
 });

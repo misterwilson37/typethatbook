@@ -1,4 +1,9 @@
-// game.js v3.65.0
+// game.js v3.66.0
+//
+// v3.66.0 — ⭐ Round 171: NO DAY TOTAL FROM A TAB THAT HAS NOT READ TODAY. A failed week read
+// (on load, in the guest merge, or after midnight) used to let the flush write this tab's own
+// number — even 0/0/0 — over the whole Library day. statsSeededDay + reseedToday(); see
+// daylog.js reseedFromRead() and tests/lost-day-test.mjs.
 //
 // v3.65.0 — Round 167: Library's Settings shows "Your week" and the Weekly figure's hover gives
 //           this week's dates (hud.js weekRuleText()/weekSpanText()).
@@ -60,15 +65,7 @@
 //           words-side hands stay away and only "beside the keyboard" shows.
 //           Hidden below 1000px wide, where there is no room.
 //
-// v3.58.0 — Round 150 (Nesmith): ⚠️⚠️⚠️ RE-TYPED GROUND IS NOT PAID. Jake: a student
-//           typed `h`, pressed Backspace, typed `h` — forever. Each `h` was a real,
-//           correct keystroke, so it paid time AND counted a character, held 100%,
-//           climbed the 🔥 streak (a leaderboard) and fooled the Library gate.
-//           isNewGround(): below `backspaceOrigin` a key is processed but earns
-//           nothing. TWO CLOCKS: lastInputTime (AFK) and lastProgressTime (pay).
-//           ⭐ Also: isRealKey() refuses script-made keys (bookmarklets);
-//           window.ttbGate is admins-only; a signed-out tab inherits the last
-//           student's gate. See tests/retype-farm-test.mjs.
+// ⚠️ v3.58.0's ENTRY IS IN CHANGELOG.md § ARCHIVED FILE HEADERS (Round 171, 8-entry budget).
 //
 // ⚠️ v3.57.0's ENTRY IS IN CHANGELOG.md § ARCHIVED FILE HEADERS (Round 167, 8-entry budget).
 //
@@ -129,7 +126,7 @@ import { showReceipt } from "./receipt.js";
 // and are used by nothing shipped — v3.34.0 reverted the projection. Leaving the
 // import in would make it one keystroke to re-enable a grade computed from
 // records known to overlap. See HANDOFF §0.0 before touching this line.
-import { readWeek, invalidateWeek, applyWeekToStats, dayLogPayloadFor, SOURCE_SPLIT_CUTOVER, DAYLOG_VERSION,
+import { readWeek, invalidateWeek, applyWeekToStats, reseedFromRead, dayLogPayloadFor, SOURCE_SPLIT_CUTOVER, DAYLOG_VERSION,
          carryOverPlan, carryOverPayloadFor, sourceTotalsOf, weekStartOf,
          teacherChangedSince, ackTeacherChange, clearDayCache } from "./daylog.js";
 import { qualifyingChars, VARIETY_FLOOR_VERSION } from "./variety-floor.js";
@@ -163,7 +160,7 @@ import { getFunctions, httpsCallable } from "https://www.gstatic.com/firebasejs/
 // therefore invisible from the chair. Bump it in the SAME EDIT as the header
 // entry above, always. tests/version-stamp-test.mjs now fails the suite if you
 // do not.
-const VERSION = "3.65.0";
+const VERSION = "3.66.0";
 
 // Hand the shared session queue its Firestore surface. Done at module scope,
 // once, because session-log.js imports no SDK of its own on purpose — one page
@@ -1812,6 +1809,7 @@ async function loadUserStats() {
         }
 
         applyWeekToStats(statsData, read, dateStr);
+        statsSeededDay = dateStr;   // Round 171
 
         // ⚠️ SAVED ONLY HERE — after the authoritative read, never from the live
         // counter and never from a merge. See the warning in hud.js.
@@ -1853,6 +1851,7 @@ async function loadUserStats() {
             const _fresh = await readWeek({ db, doc, getDoc, uid: currentUser.uid, dateStr, weekStartDay: goals.weekStartDay });
             if (_fresh.ok) {
                 applyWeekToStats(statsData, _fresh, dateStr);
+                statsSeededDay = dateStr;   // Round 171
                 captureStatsBaseline();
                 hudCacheSave({ todaySeconds: statsData.secondsToday,
                                weekSeconds:  statsData.secondsWeek,
@@ -1891,8 +1890,29 @@ function captureStatsBaseline() {
     for (const k of STAT_KEYS) statsBaseline[k] = statsData[k] || 0;
 }
 
+// ⭐ Round 171 — THE DAY THIS TAB LAST READ ITS COUNTERS FROM THE SERVER. A day total
+// is written ONLY for this day; any other (never read, or rolled over at midnight)
+// re-reads first and writes nothing if that read fails. daylog.js reseedFromRead().
+let statsSeededDay = null;
+
+// ⭐ Round 171 — re-read today and fold this tab's own counting on top. See
+// daylog.js reseedFromRead(). false = the read failed: write no day total.
+async function reseedToday(dateStr) {
+    try {
+        const read = await readWeek({ db, doc, getDoc, uid: currentUser.uid, dateStr, weekStartDay: goals.weekStartDay });
+        if (!reseedFromRead(statsData, read, dateStr)) {
+            console.warn('[TTB] Day-log read failed — today\'s total NOT written; kept locally, will retry.');
+            return false;
+        }
+        statsSeededDay = dateStr;
+        captureStatsBaseline();
+        return true;
+    } catch (e) { console.warn('[TTB] Day-log reseed failed:', e); return false; }
+}
+
 function resetStatsBaseline() {
     for (const k of STAT_KEYS) statsBaseline[k] = 0;
+    statsSeededDay = null;
 }
 
 // ═════════════════════════════════════════════════════════════════════════════
@@ -2052,11 +2072,13 @@ async function retroactiveSaveGuestSession(user) {
         const weekStart = getWeekStart(now);
 
         const read = await readWeek({ db, doc, getDoc, uid: user.uid, dateStr, weekStartDay: goals.weekStartDay });
-        // ⚠️ A FAILED READ MERGES AS "SERVER HAS NOTHING", which is the safe
-        // direction here and only here: mergeGuestStats()'s floor never lets the
-        // result fall below what this browser already holds, so the worst case
-        // is that stored time is re-added by the next clean load rather than
-        // lost now.
+        // ⚠️⚠️ Round 171 — THIS COMMENT USED TO CALL A FAILED READ "THE SAFE
+        // DIRECTION". IT WAS NOT. A failed read merged as "server has nothing" and
+        // the FINAL flush below then wrote Library = 0/0/0 over the whole day, on
+        // every signed-in load whose read hiccuped (Jake, 2026-12-11: a 12m 56s day
+        // read 0m 0s). The merge still runs — it keeps a guest's own counting — but
+        // statsSeededDay stays unset, so the flush re-reads before it may write a
+        // day total and writes none if that fails. See daylog.js reseedFromRead().
         mergeGuestStats(read.ok ? {
             lastDate: dateStr, weekStart: read.weekStart,
             secondsToday: read.today.seconds, charsToday: read.today.chars,
@@ -2070,6 +2092,9 @@ async function retroactiveSaveGuestSession(user) {
             secondsWeek: read.week.seconds, charsWeek: read.week.chars,
             mistakesWeek: read.week.mistakes,
         } : null, dateStr, weekStart);
+        // ⭐ Round 171 — a merge against a REAL read is a seed; against a failed one it is not,
+        // and the flush below then re-reads before it may write a day total.
+        if (read.ok) statsSeededDay = dateStr;
 
         // ⚠️ THE SPRINTS COME ACROSS TOO, AND THAT IS THE "in the record" HALF.
         // The merge above fixes the TOTAL; without this the day would still
@@ -5012,6 +5037,7 @@ async function _flushAllInner(reason, final = false) {
     if (walFlushTimer) { clearTimeout(walFlushTimer); walFlushTimer = null; }
 
     let ok = true;
+    let seeded = true;   // Round 171 — false: today's total was not written
 
     // 1. Position + completed chapters — ONE document. These used to be two
     //    separate writes to the same doc, which billed twice for no reason.
@@ -5076,6 +5102,9 @@ async function _flushAllInner(reason, final = false) {
     // nothing else would have written the recovered seconds anywhere.
     if (walDirty || final || statsDocDirty) {
         const today = getLocalDateStr();
+        // ⭐ Round 171 — NO DAY TOTAL FROM A TAB THAT HAS NOT READ TODAY. daylog.js reseedFromRead().
+        seeded = statsSeededDay === today || await reseedToday(today);
+        if (!seeded) ok = false;
 
         // ⚠️⚠️ v3.34.0 — THE PROJECTION IS REVERTED. THE DAILY TOTAL IS THE
         // COUNTER AGAIN. DO NOT PUT IT BACK WITHOUT READING HANDOFF §0.0.
@@ -5149,7 +5178,7 @@ async function _flushAllInner(reason, final = false) {
                               uid: currentUser.uid, date: today }); }
         catch (_) { /* noteDay swallows its own failures; this is belt and braces */ }
 
-        try {
+        if (seeded) try {
             await setDoc(doc(db, "typing_logs", `${currentUser.uid}_${today}`), {
                 uid: currentUser.uid,
                 email: currentUser.email || "",
@@ -5228,7 +5257,7 @@ async function _flushAllInner(reason, final = false) {
     // treating the symptom. There is one record now. The daily log written above
     // IS the number, for the student and for the teacher, and the week is its
     // sum across seven days.
-    statsDocDirty = false;
+    if (seeded) statsDocDirty = false;   // Round 171 — unwritten stays dirty
 
     // 4. Sprint history — DELEGATED TO session-log.js (v3.22.0).
     //

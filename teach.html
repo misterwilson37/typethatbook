@@ -152,6 +152,7 @@
                 <button data-preset="last">Last week</button>
                 <button id="class-load" class="primary">Load</button>
                 <button id="class-csv" disabled>Export CSV</button>
+                <button id="class-lost" disabled title="Find days whose recorded time is lower than their own runs, and restore them">Find lost minutes</button>
             </div>
             <div class="hint">New class, rename, delete, or who teaches it: <a href="#/manage/classes">Manage → Classes</a> ·
                 Add students or import a CSV: <a href="#/manage/students">Manage → Students</a></div>
@@ -161,6 +162,7 @@
                 <thead><tr id="class-head"></tr></thead>
                 <tbody id="class-body"></tbody>
             </table>
+            <div id="class-lost-out" class="card hidden"></div>
         </section>
 
         <!-- ═══ MANAGE (Round 168) — Admin's own panels, framed in Teach until each moves here ═══ -->

@@ -1,7 +1,10 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-<!-- arcade.html v3.24.0 — Round 164: ⭐ "Wipe today" reaches this page — it listens to the
+<!-- arcade.html v3.25.0 — Round 171: a tab left open past midnight re-reads the day before it
+     banks Arcade seconds (ARCADE_BASE_DAY), instead of writing yesterday's base onto today.
+
+     arcade.html v3.24.0 — Round 164: ⭐ "Wipe today" reaches this page — it listens to the
      student's own users/{uid} (day-wipe.js), refuses to save once a wipe arrives, and
      reloads. A wiped lesson's tombstone counts as never started.
 
@@ -981,7 +984,7 @@ import { GAME_LAYOUT_VERSION } from './game-layout.js';
 // reported. A module that can silently remove a panel must be reportable from
 // the classroom. ⚠️ It reaches no Firebase, so importing it here is safe.
 import { GAME_NAMES_VERSION } from './game-names.js';
-const ARCADE_PAGE_VERSION = '3.24.0';
+const ARCADE_PAGE_VERSION = '3.25.0';
 // ⚠️⚠️ THE ARCADE IS DELIBERATELY ABSENT FROM versions.js SOURCES (Jake's
 // ruling: a draft is not a version, and while the games were inert the build
 // panel had no business fetching eight modules no student loaded). That is still
@@ -1237,6 +1240,12 @@ let ARCADE_SECONDS = 0;
 // must start from what is stored or a second device would erase the first.
 // readWeek() hands this back as todaySources — no extra read.
 let ARCADE_BASE = { seconds: 0, chars: 0, mistakes: 0 };
+// ⭐ Round 171 — THE DAY ARCADE_BASE WAS READ FOR. A tab left open past midnight used to
+// write yesterday's Arcade base onto today's document (an absolute value — the wrong
+// day's number). A flush for any other day re-reads first, and writes nothing if the
+// read fails: the seconds stay banked here for the next flush. See daylog.js
+// reseedFromRead() for the same rule on the other two pages.
+let ARCADE_BASE_DAY = null;
 let ARCADE_UID = null;
 // ⚠️ THE DOCUMENT ENVELOPE. dayLogPayloadFor() returns ONLY the three source
 // fields, and firestore.rules' validDailyLog() requires `uid` and `date` on the
@@ -1261,6 +1270,16 @@ async function flushArcadeSeconds() {
     if (!ARCADE_UID || !ARCADE_SECONDS) return;
     if (savesLocked()) return;   // Round 164 — a wiped tab is about to reload
     const dateStr = localDateStr();
+    if (ARCADE_BASE_DAY !== dateStr) {
+        // ⭐ Round 171 — not read for this day (midnight passed). Re-read before writing.
+        try {
+            const wk = await readWeek({ db, doc, getDoc, uid: ARCADE_UID, dateStr });
+            if (!wk || !wk.ok) { console.warn('[arcade] day read failed — seconds kept for the next flush'); return; }
+            ARCADE_BASE = Object.assign({ seconds: 0, chars: 0, mistakes: 0 },
+                                        (wk.todaySources && wk.todaySources.arcade) || {});
+            ARCADE_BASE_DAY = dateStr;
+        } catch (e) { console.warn('[arcade] day read failed:', e.message); return; }
+    }
     const banked = ARCADE_SECONDS;
     try {
         const payload = dayLogPayloadFor('arcade', dateStr, {
@@ -2686,6 +2705,7 @@ async function loadMinutes(user) {
             if (wk.todaySources && wk.todaySources.arcade) {
                 ARCADE_BASE = Object.assign(ARCADE_BASE, wk.todaySources.arcade);
             }
+            ARCADE_BASE_DAY = localDateStr();   // Round 171 — the day this read was for
             MINUTES = {
                 dailySeconds: (wk.today && wk.today.seconds) || 0,
                 weeklySeconds: (wk.week && wk.week.seconds) || 0,

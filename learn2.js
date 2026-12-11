@@ -1,4 +1,7 @@
-// learn2.js v0.17.0-staging
+// learn2.js v0.18.0-staging
+//
+// v0.18.0 — ⭐ Round 171: no day total from a tab that has not read today (statsSeededDay +
+// reseedToday(), daylog.js reseedFromRead()). Same change in learn.js.
 //
 // v0.17.0 — Round 169: the Victory Lap's word pool keeps the space at every run boundary
 //   (game-shell.js poolRunSequences()) — it was merging words: "robinguessed".
@@ -350,7 +353,7 @@ import { openSettingsPanel, buildSettingsButton, applyDrillFont, readDrillFont,
 // ⚠️ HANDOFF §0.0 — the student now reads the GRADED document. See daylog.js.
 // ⚠️ readDaySessions/projectDayTotal deliberately NOT imported — v2.19.0
 // reverted the projection. See HANDOFF §0.0.
-import { readWeek, invalidateWeek, applyWeekToStats, dayLogPayloadFor, SOURCE_SPLIT_CUTOVER, DAYLOG_VERSION,
+import { readWeek, invalidateWeek, applyWeekToStats, reseedFromRead, dayLogPayloadFor, SOURCE_SPLIT_CUTOVER, DAYLOG_VERSION,
          carryOverPlan, carryOverPayloadFor, sourceTotalsOf, weekStartOf,
          teacherChangedSince, ackTeacherChange, clearDayCache } from "./daylog.js";
 import { qualifyingChars, VARIETY_FLOOR_VERSION } from "./variety-floor.js";
@@ -415,7 +418,7 @@ import { mount as mountDeadline } from "./game-deadline.js";
 // number, not a deploy number: it means nothing to any student-facing page,
 // the way game-deadline.js's own 1.0.0 meant nothing until Round 82's ruling
 // that "nothing to this moment has had a version" applied to it.
-const LEARN_VERSION = "0.17.0-staging";
+const LEARN_VERSION = "0.18.0-staging";
 
 // Hand the shared session queue its Firestore surface, once, at module scope.
 // session-log.js imports no SDK of its own on purpose — see that file.
@@ -602,6 +605,26 @@ const STAT_KEYS = ['secondsToday','charsToday','mistakesToday',
 
 function captureStatsBaseline() {
     for (const k of STAT_KEYS) statsBaseline[k] = statsData[k] || 0;
+}
+
+// ⭐ Round 171 — THE DAY THIS TAB LAST READ ITS COUNTERS FROM THE SERVER. A day total
+// is written ONLY for this day; any other (never read, or rolled over at midnight)
+// re-reads first and writes nothing if that read fails. daylog.js reseedFromRead().
+let statsSeededDay = null;
+
+// ⭐ Round 171 — re-read today and fold this tab's own counting on top. See
+// daylog.js reseedFromRead(). false = the read failed: write no day total.
+async function reseedToday(dateStr) {
+    try {
+        const read = await readWeek({ db, doc, getDoc, uid: currentUser.uid, dateStr, weekStartDay: goals.weekStartDay });
+        if (!reseedFromRead(statsData, read, dateStr)) {
+            console.warn('[TTB] Day-log read failed — today\'s total NOT written; kept locally, will retry.');
+            return false;
+        }
+        statsSeededDay = dateStr;
+        captureStatsBaseline();
+        return true;
+    } catch (e) { console.warn('[TTB] Day-log reseed failed:', e); return false; }
 }
 
 // ⚠️ THE FUNCTION THAT DOUBLED A STUDENT'S WEEK. Read the statsBaseline block
@@ -1494,6 +1517,9 @@ async function retroactiveSaveAnonSession(user) {
             secondsWeek: read.week.seconds, charsWeek: read.week.chars,
             mistakesWeek: read.week.mistakes,
         } : null, dateStr, weekStart);
+        // ⭐ Round 171 — a merge against a REAL read is a seed; against a failed one it is not,
+        // and the flush below then re-reads before it may write a day total.
+        if (read.ok) statsSeededDay = dateStr;
         // ⚠️ v2.21.0 — THE RUNS COME ACROSS TOO, AND THAT IS THE "in the record"
         // HALF. The merge above fixes the TOTAL; without this the day still
         // carries minutes the drill-down cannot account for. Each record keeps
@@ -6020,6 +6046,7 @@ async function loadUserStats() {
         }
 
         applyWeekToStats(statsData, read, dateStr);
+        statsSeededDay = dateStr;   // Round 171
 
         // ⚠️ THE BASELINE IS TAKEN HERE AND NOWHERE ELSE. (v2.6.0)
         //
@@ -6057,6 +6084,7 @@ async function loadUserStats() {
             const _fresh = await readWeek({ db, doc, getDoc, uid: currentUser.uid, dateStr, weekStartDay: goals.weekStartDay });
             if (_fresh.ok) {
                 applyWeekToStats(statsData, _fresh, dateStr);
+                statsSeededDay = dateStr;   // Round 171
                 captureStatsBaseline();
                 hudCacheSave({ todaySeconds: statsData.secondsToday,
                                weekSeconds:  statsData.secondsWeek,
@@ -6688,6 +6716,9 @@ async function _flushStatsInner(reason, final = false) {
     // teacher and a student read one document and get two numbers.
     const today = getLocalDateStr();
     const useSplit = today >= SOURCE_SPLIT_CUTOVER;
+    // ⭐ Round 171 — NO DAY TOTAL FROM A TAB THAT HAS NOT READ TODAY. daylog.js reseedFromRead().
+    const seeded = statsSeededDay === today || await reseedToday(today);
+    if (!seeded) ok = false;
     const payload = dayLogPayloadFor('school', today, {
         day: { seconds:  statsData.secondsToday,
                chars:    statsData.charsToday,
@@ -6703,7 +6734,7 @@ async function _flushStatsInner(reason, final = false) {
                             uid: currentUser.uid, date: today }); }
       catch (_) { /* noteDay swallows its own failures */ }
 
-      try {
+      if (seeded) try {
         await setDoc(doc(db, 'typing_logs', currentUser.uid + '_' + today), {
             uid: currentUser.uid, email: currentUser.email || '',
             displayName: currentUser.displayName || 'Anonymous',
@@ -6774,7 +6805,7 @@ async function _flushStatsInner(reason, final = false) {
     // whole point of the change. The comment above used to argue that two
     // records of one quantity must share a write trigger; there is one record
     // now, and it is the daily log written just above. HANDOFF §0.0.
-    learnStatsDocDirty = false;
+    if (seeded) learnStatsDocDirty = false;
 
     if (!(await flushLessonProgress())) ok = false;
 

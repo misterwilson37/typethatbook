@@ -1,3 +1,6 @@
+// teach.js v0.5.0 — Round 171: FIND LOST MINUTES on the class view — days whose recorded time is
+// a minute or more below their own runs (the mark of a tab that saved without reading the day),
+// counted before read, listed for review, restored raise-only. lost-minutes.js.
 // teach.js v0.4.0 — Round 169: click "reads" for what they went to, the browser's day total, and
 // that against Firestore's free allowance (read-meter.js already kept the breakdown).
 // teach.js v0.3.0 — Round 168 (stage 2): MANAGE and SCHOOL TOOLS — Admin's tabs (students & CSV
@@ -29,7 +32,7 @@
 
 import { db, auth, ADMIN_EMAILS } from './firebase-config.js';
 import { collection, getDocs, query, where, doc, getDoc, setDoc, updateDoc, deleteDoc, deleteField,
-         serverTimestamp, ttbMeter } from './read-meter.js';
+         serverTimestamp, getCountFromServer, ttbMeter } from './read-meter.js';
 import { GoogleAuthProvider, signInWithPopup, onAuthStateChanged }
     from 'https://www.gstatic.com/firebasejs/10.8.0/firebase-auth.js';
 import { localDateStr, SOURCE_SPLIT_CUTOVER } from './daylog.js';
@@ -44,8 +47,9 @@ import { wipeToday, saveStudentReq, classReqPatch, deleteRunAttempt, setDayTime,
 import { formatTime, datesInRange, rangePreset, dayRow, idleSuspect, rollUp, toCsv, agoText }
     from './teach-data.js';
 import { isTombstone } from './day-wipe.js';
+import { findLostDays, restorePatch, MIN_GAP_SECONDS } from './lost-minutes.js';
 
-export const TEACH_VERSION = '0.4.0';
+export const TEACH_VERSION = '0.5.0';
 
 const FS = { collection, getDocs, query, where, doc, getDoc, setDoc, updateDoc, deleteDoc,
              deleteField, serverTimestamp };
@@ -385,6 +389,7 @@ async function whoHasNotTyped() {
 // ═════════════════════════════════════════════════════════════════════════════
 // CLASS
 // ═════════════════════════════════════════════════════════════════════════════
+let classDocs = new Map();   // Round 171 — the loaded days, "uid_date" → { uid, date, data }
 let classRows = [], classScope = null, classSort = { col: 'name', asc: true }, classRange = null;
 document.querySelectorAll('[data-preset]').forEach(b => b.onclick = () => {
     const p = rangePreset(b.dataset.preset, today(), anchorFor(firstClassOf($('class-pick').value)));
@@ -394,6 +399,7 @@ const firstClassOf = (key) => { const s = scopeOf(key); return s && s.kind === '
 $('class-pick').onchange = () => { location.hash = '#/class/' + encodeURIComponent($('class-pick').value); };
 $('class-load').onclick = () => loadClass();
 $('class-csv').onclick = () => exportCsv();
+$('class-lost').onclick = () => findLostMinutes();
 
 function showClass(key) {
     $('class-pick').value = key || '';
@@ -426,6 +432,8 @@ async function loadClass() {
     $('class-title').textContent = scope.label;
     st.textContent = 'Reading the roster…';
     $('class-csv').disabled = true;
+    $('class-lost').disabled = true;
+    $('class-lost-out').classList.add('hidden');
     try {
         const people = await rosterFor(scope);
         // 1. The days stamped with this class (or school) — one query, each doc read once.
@@ -461,6 +469,7 @@ async function loadClass() {
                 if (s.exists()) got.set(uid + '_' + date, { uid, date, data: s.data() });
             } catch (_) { /* unreadable: counted as missing, like Reports */ }
         });
+        classDocs = got;
         classRows = rollUp([...got.values()], people).map(r => {
             const p = people.get(r.uid) || {};
             const req = resolveReq(p.classId ? classesById[p.classId] : null, p);
@@ -473,6 +482,7 @@ async function loadClass() {
         st.textContent = `${classRows.length} students · ${start} to ${end}`
             + (multi ? ' · CSV includes a Class column' : '');
         $('class-csv').disabled = !classRows.length;
+        $('class-lost').disabled = !classRows.length;
     } catch (e) {
         st.textContent = 'Could not load: ' + e.message;
         console.error('[teach] class load', e);
@@ -519,6 +529,107 @@ function renderClassTable() {
             ${multi ? `<td>${classLink(r.classId)}</td>` : ''}
         </tr>`).join('');
     wireRowClicks('class-body');
+}
+
+// ═════════════════════════════════════════════════════════════════════════════
+// FIND LOST MINUTES — Round 171. lost-minutes.js has the argument; this is the screen.
+// ═════════════════════════════════════════════════════════════════════════════
+// Uses the days the class view already loaded (no extra reads for those), then reads that
+// class's run records one query per day. Counts first, asks, then reads. Restores only what
+// the teacher leaves ticked, raise-only, and re-reads each day just before writing it.
+let lostRows = [];
+async function findLostMinutes() {
+    const out = $('class-lost-out');
+    const scope = scopeOf(classScope);
+    if (!scope || !classRange) return;
+    out.classList.remove('hidden');
+    const dates = datesInRange(classRange.start, classRange.end)
+        .filter(d => d < today() && d >= SOURCE_SPLIT_CUTOVER);
+    if (!dates.length) { out.innerHTML = '<div class="msg">Pick a range that includes days before today — today is still being written.</div>'; return; }
+    const sess = collection(db, 'typing_sessions');
+    const queries = [];
+    for (const date of dates) {
+        if (scope.kind === 'school') queries.push(query(sess, where('schoolId', '==', scope.schoolId), where('date', '==', date)));
+        else for (const cid of scope.classIds) queries.push(query(sess, where('classId', '==', cid), where('date', '==', date)));
+    }
+    out.innerHTML = '<div class="msg">Counting run records…</div>';
+    let total = 0;
+    try {
+        for (const q of queries) total += (await getCountFromServer(q)).data().count;
+    } catch (e) { out.innerHTML = `<div class="msg bad">Could not count: ${esc(e.message)}</div>`; return; }
+    if (!confirm(`Find lost minutes for ${scope.label}, ${dates[0]} to ${dates[dates.length - 1]}?\n\n`
+        + `This reads ${total.toLocaleString()} run record${total === 1 ? '' : 's'} (about ${total.toLocaleString()} read${total === 1 ? '' : 's'}; the free allowance is 50,000 a day). `
+        + `The days themselves are already loaded. Nothing is changed until you review the list and press Restore.`)) {
+        out.classList.add('hidden'); return;
+    }
+    out.innerHTML = '<div class="msg">Reading run records…</div>';
+    const sessions = [];
+    try {
+        await pool(queries, async q => (await getDocs(q)).forEach(d => sessions.push({ id: d.id, data: d.data() })), 6);
+    } catch (e) { out.innerHTML = `<div class="msg bad">Could not read run records: ${esc(e.message)}</div>`; return; }
+    const logs = new Map([...classDocs].map(([k, v]) => [k, v.data]));
+    const { lost, noRecord } = findLostDays({ logs, sessions, today: today() });
+    lostRows = lost;
+    renderLost(lost, noRecord, sessions.length);
+}
+
+function renderLost(lost, noRecord, read) {
+    const out = $('class-lost-out');
+    const who = uid => { const r = classRows.find(x => x.uid === uid); return r ? r.name : uid; };
+    const where = s => s === 'school' ? 'School' : 'Library';
+    const head = `<h3>Lost minutes</h3><div class="hint">Read ${read.toLocaleString()} run records. A day is listed when its recorded
+        Library or School time is at least ${MIN_GAP_SECONDS / 60} minute below that day's own runs — the mark a page left when
+        it saved without reading the day first (fixed in Round 171). Restoring only ever raises a day, to what its runs show.
+        Arcade keeps no runs and cannot be checked.</div>`;
+    const extra = noRecord.length ? `<div class="hint">${noRecord.length} day${noRecord.length === 1 ? ' has' : 's have'} runs but no day record at all
+        (${noRecord.map(r => esc(who(r.uid)) + ' ' + r.date).join(', ')}) — those can't be created from here.</div>` : '';
+    if (!lost.length) { out.innerHTML = head + '<div class="msg ok">No lost days found in this range.</div>' + extra; return; }
+    out.innerHTML = head + `<table><thead><tr><th><input type="checkbox" id="lost-all" checked></th><th>Student</th><th>Day</th><th>Where</th>
+        <th class="num">On record</th><th class="num">Runs show</th><th class="num">Restore to</th></tr></thead><tbody>${lost.map((r, i) => `
+        <tr><td><input type="checkbox" class="lost-pick" data-i="${i}" checked></td><td>${studentLink(r.uid, who(r.uid))}</td>
+            <td>${dayLabel(r.date)}</td><td>${where(r.source)}</td><td class="num">${formatTime(r.stored.seconds)}</td>
+            <td class="num">${formatTime(r.runs.seconds)}</td><td class="num">${formatTime(Math.max(r.stored.seconds, r.runs.seconds))}</td></tr>`).join('')}
+        </tbody></table><div class="bar"><button id="lost-restore" class="primary">Restore checked</button></div><div class="msg" id="lost-msg"></div>` + extra;
+    $('lost-all').onchange = e => out.querySelectorAll('.lost-pick').forEach(c => c.checked = e.target.checked);
+    $('lost-restore').onclick = () => restoreLost();
+}
+
+async function restoreLost() {
+    const picks = [...$('class-lost-out').querySelectorAll('.lost-pick:checked')].map(c => lostRows[Number(c.dataset.i)]);
+    const msg = $('lost-msg');
+    if (!picks.length) { msg.className = 'msg bad'; msg.textContent = 'Nothing checked.'; return; }
+    const added = picks.reduce((a, r) => a + r.gap, 0);
+    if (!confirm(`Restore ${picks.length} day${picks.length === 1 ? '' : 's'}, adding ${formatTime(added)} in all?\n\n`
+        + `Each day is raised to what its own runs show and never lowered. Each changed day is marked with what it was.`)) return;
+    msg.className = 'msg'; msg.textContent = 'Restoring…';
+    let done = 0, skipped = 0, failed = 0, lastErr = '';
+    const stamped = new Map();
+    for (const r of picks) {
+        try {
+            const ref = doc(db, 'typing_logs', r.key);
+            const snap = await getDoc(ref);           // the day as it stands NOW, not at scan time
+            if (!snap.exists()) { skipped++; continue; }
+            const now = snap.data();
+            const f = r.source === 'school' ? 'secondsSchool' : 'secondsLibrary';
+            if ((now[f] || 0) + MIN_GAP_SECONDS > r.runs.seconds) { skipped++; continue; }   // already fixed
+            const cur = { ...r, stored: {
+                seconds: now[f] || 0,
+                chars: now[r.source === 'school' ? 'charsSchool' : 'charsLibrary'] || 0,
+                mistakes: now[r.source === 'school' ? 'mistakesSchool' : 'mistakesLibrary'] || 0 } };
+            await updateDoc(ref, restorePatch(cur));
+            if (!stamped.has(r.uid) || stamped.get(r.uid) < r.date) stamped.set(r.uid, r.date);
+            done++;
+        } catch (e) { failed++; lastErr = e.message; console.warn('[teach] restore', r.key, e); }
+    }
+    // The student's closed-day cache learns of the change (a past day: no open tab reloads).
+    for (const [uid, date] of stamped) {
+        try { await updateDoc(doc(db, 'users', uid), { logsChangedAt: serverTimestamp(), logsChangedDay: date }); }
+        catch (e) { console.warn('[teach] restore stamp', uid, e); }
+    }
+    msg.className = 'msg ' + (failed ? 'bad' : 'ok');
+    msg.textContent = `Restored ${done} day${done === 1 ? '' : 's'}.` + (skipped ? ` ${skipped} already fine.` : '')
+        + (failed ? ` ${failed} failed: ${lastErr}${/permission/i.test(lastErr) ? ' — correcting days needs a building-wide staff account.' : ''}` : '')
+        + (done ? ' Press Load to see the new totals.' : '');
 }
 
 function exportCsv() {

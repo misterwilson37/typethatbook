@@ -439,6 +439,12 @@ const FAST = [
     // observed 4m 9s rollup beside a 0m 6s daily log. Part D asserts the
     // remaining School gap ON PURPOSE; invert it when learn.js is done.
     ['midnight-test.mjs',        'A SPRINT THAT CROSSES MIDNIGHT belongs to two days, and the record must say so'],
+    // ⭐ Round 171. A page that had not READ today wrote its own number — or 0/0/0 — over the
+    // day (Jake, 2026-12-11: 12m 56s of runs, 0m 0s on record). The pages now re-read first;
+    // rules v2.21.0 refuse a student write that lowers a day; Teach finds and restores the
+    // days already hit, raise-only.
+    ['lost-day-test.mjs',        '⚠️⚠️ AN UNREAD TAB MAY NOT WRITE A DAY TOTAL: a failed read writes nothing and retries; a good one is server + this tab, never the tab alone'],
+    ['lost-minutes-test.mjs',    'FIND LOST MINUTES: a day below its own runs by a minute is found and raised to them — never lowered, never today, deduped exactly like ⟳ Recalculate'],
 ];
 
 // ⚠️ RULES — need the Firebase emulator (a JVM plus a jar download), so they are
