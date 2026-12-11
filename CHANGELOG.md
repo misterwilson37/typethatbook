@@ -1,5 +1,13 @@
 # CHANGELOG — TypeThatBook
 
+## Round 172 — the idle wait, and a red page when time is not counting
+
+**Idle wait (%)** (Jake, 2026-12-11: *"a student with extreme special needs who can't go fast enough to hit the keys before it changes to the idle pop-up … I need to be able to control the idle time from the teacher side"*). A third box beside Speed and Accuracy, on Teach's class settings and student page: `reqIdlePct`, a whole number 100..1000, student's replaces class's (req-scale.js v1.1.0 `resolveReq` → `idlePct`, `scaleIdleMs()`). It stretches every idle window the student meets: Library's 2 s credit window and 5 s break screen (game.js `idleMs()`/`afkMs()`), and School's 3 s (learn.js/learn2.js `learnIdleMs()`). ⚠️ School's graded clock and day clock are one clock (Jake's ruling), so a longer wait also counts those pauses in the run's WPM — pair a long wait with a lower Speed requirement. Arcade games keep their own 3 s. Reports' "Adjusted" wording gains "idle wait N%". staff-actions.js v1.2.0: `saveStudentReq({ idle })` / `classReqPatch(…, idleRaw)`; omitted (Reports' dialog), the field is untouched. **Rules v2.22.0** (published by Jake) let staff set it on users/{uid} and stop a student setting their own.
+
+**Not counting turns the page red** (Jake: *"some students don't realize that their minutes aren't getting counted … something I can see across the room … Maybe red?"*). While Library's lesson gate is locked (the student chose to keep going uncounted), `gateApplyTimerLook()` puts `ttb-not-counting` on the body: a pale red page and a 14 px red frame (a div — adventure.css owns `body::after`), clicks pass through. It clears the moment the gate unlocks.
+
+Tests: req-scale-test Part F (13), library-gate-test Part J, rules tests for the idle wait (108 passing); open-unit, retype-farm and library-gate patterns accept `idleMs()`/`afkMs()`/`learnIdleMs()`. Headers archived: game.js v3.59.0, learn.js v2.52.0.
+
 ## Round 171 — lost days: a page may not save a day it has not read
 
 **What happened.** Jake found a student's Tue 12-01 reading **0m 0s, 0 characters** while her three

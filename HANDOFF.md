@@ -2,9 +2,11 @@
 
 > ## ▶ START HERE — written 2026-12-11 by Round 171, for whoever is next
 >
-> **130 harnesses pass** (new: `lost-day-test.mjs`, `lost-minutes-test.mjs`), and all 104 rules tests.
+> **130 harnesses pass** (new: `lost-day-test.mjs`, `lost-minutes-test.mjs`), and all 108 rules tests.
 >
-> ✅ **Deployed state:** rules **v2.21.0 are published** (Jake, Round 171) — both layers protect a day. Bump `appVersion.nonce` with this deploy.
+> ✅ **Deployed state:** rules **v2.22.0 are published** (Jake, Round 172). Bump `appVersion.nonce` with this deploy.
+>
+> ⭐ **Round 172:** `reqIdlePct` stretches idle windows (req-scale.js `scaleIdleMs()`; read them through `idleMs()`/`afkMs()`/`learnIdleMs()`, never the constants). Library's locked gate turns the page red (`ttb-not-counting`).
 >
 > ⚠️⚠️ **Round 171: A PAGE MAY NOT SAVE A DAY TOTAL FOR A DAY IT HAS NOT READ.** Every page writes
 > its source's triple as an ABSOLUTE number. `statsSeededDay` (game.js, learn.js, learn2.js) and
