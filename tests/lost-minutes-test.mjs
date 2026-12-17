@@ -141,7 +141,8 @@ console.log('\nF — teach.js');
     eq('F3b the student page\'s "doesn\'t add up" Fix it uses the same path, from data already loaded',
        /findLostDays\(\{ logs: new Map\(\[\[stu\.uid \+ '_' \+ date, log\]\]\)/.test(src) && /await applyRestores\(off\)/.test(src), true);
     eq('F3 ⚠️ re-reads each day before writing it', rest.indexOf('getDoc(ref)') >= 0 && rest.indexOf('getDoc(ref)') < rest.indexOf('updateDoc(ref'), true);
-    eq('F4 writes only through restorePatch()', /updateDoc\(ref, restorePatch\(/.test(rest), true);
+    eq('F4 writes only through restorePatch()', /const patch = restorePatch\(cur\);\s*await updateDoc\(ref, patch\)/.test(rest)
+       && (rest.match(/updateDoc\(ref,/g) || []).length === 1, true);
     eq('F5 ⚠️ 171c runs are read by STUDENT and day, never only by the class stamp',
        /where\('uid', '==', uid\), where\('date', '==', date\)/.test(find) && !/sessions\.push/.test(find), true);
     eq('F6 171c Arcade seconds are left out of the idle flag, both places',

@@ -1,3 +1,5 @@
+// teach.js v0.10.0 — Round 175: "Export CSV for these dates" beside the Changed list; a restore updates the
+// loaded days and rebuilds the class table, so the table and CSV carry the new totals with no reads.
 // teach.js v0.9.0 — Round 174: after Find lost minutes restores, a "Changed" list — one row per student
 // (name, email, ID, class, days, added) and Copy list.
 // teach.js v0.8.0 — Round 173: a day whose runs (opened) show a minute or more than its record says
@@ -59,7 +61,7 @@ import { formatTime, datesInRange, rangePreset, dayRow, idleSuspect, rollUp, toC
 import { isTombstone } from './day-wipe.js';
 import { findLostDays, restorePatch, MIN_GAP_SECONDS } from './lost-minutes.js';
 
-export const TEACH_VERSION = '0.9.0';
+export const TEACH_VERSION = '0.10.0';
 
 const FS = { collection, getDocs, query, where, doc, getDoc, setDoc, updateDoc, deleteDoc,
              deleteField, serverTimestamp };
@@ -401,6 +403,7 @@ async function whoHasNotTyped() {
 // CLASS
 // ═════════════════════════════════════════════════════════════════════════════
 let classDocs = new Map();   // Round 171 — the loaded days, "uid_date" → { uid, date, data }
+let classPeople = new Map();   // Round 175 — the roster behind classRows, kept to rebuild them
 let classRows = [], classScope = null, classSort = { col: 'name', asc: true }, classRange = null;
 document.querySelectorAll('[data-preset]').forEach(b => b.onclick = () => {
     const p = rangePreset(b.dataset.preset, today(), anchorFor(firstClassOf($('class-pick').value)));
@@ -481,12 +484,8 @@ async function loadClass() {
             } catch (_) { /* unreadable: counted as missing, like Reports */ }
         });
         classDocs = got;
-        classRows = rollUp([...got.values()], people).map(r => {
-            const p = people.get(r.uid) || {};
-            const req = resolveReq(p.classId ? classesById[p.classId] : null, p);
-            remember(r.uid, { name: r.name, email: r.email, classId: p.classId || r.classId });
-            return { ...r, classId: p.classId || r.classId, adjusted: describeReq(req) };
-        });
+        classPeople = people;
+        buildClassRows();
         saveKnown();
         renderClassTable();
         const multi = scope.kind === 'school' || scope.classIds.length > 1;
@@ -600,6 +599,18 @@ async function findLostMinutes() {
     renderLost(lost, noRecord, sessions.length);
 }
 
+// The class table's rows from the days loaded. Also run after a restore, on the patched copies,
+// so the table and the CSV show the new totals without reading anything again (Round 175).
+function buildClassRows() {
+    const people = classPeople;
+    classRows = rollUp([...classDocs.values()], people).map(r => {
+        const p = people.get(r.uid) || {};
+        const req = resolveReq(p.classId ? classesById[p.classId] : null, p);
+        remember(r.uid, { name: r.name, email: r.email, classId: p.classId || r.classId });
+        return { ...r, classId: p.classId || r.classId, adjusted: describeReq(req) };
+    });
+}
+
 function renderLost(lost, noRecord, read) {
     const out = $('class-lost-out');
     const who = uid => { const r = classRows.find(x => x.uid === uid); return r ? r.name : uid; };
@@ -660,12 +671,19 @@ async function restoreLost(confirmed = false) {
     msg.className = 'msg ' + (failed ? 'bad' : 'ok');
     msg.textContent = `Restored ${done} day${done === 1 ? '' : 's'}.` + (skipped ? ` ${skipped} already fine.` : '')
         + (failed ? ` ${failed} failed: ${lastErr}${/permission/i.test(lastErr) ? ' — correcting days needs a building-wide staff account.' : ''}` : '')
-        + (done ? ' Press Load to see the new totals.' : '');
+        + (done ? ' The class table and its CSV now include them.' : '');
+    // ⭐ Round 175 — the loaded copies take what was written, and the table is rebuilt from them.
+    for (const c of changed) {
+        const d = classDocs.get(c.key);
+        if (d) d.data = { ...d.data, ...c.latest, ...c.patch };
+    }
+    if (changed.length) { buildClassRows(); renderClassTable(); }
     const list = changedList(changed);
     const box = $('lost-changed-out');
     if (box) {
         box.innerHTML = list ? list.html : '';
         if (list) {
+            $('lost-csv').onclick = () => exportCsv();   // Round 175 — same file as the class view's button
             $('lost-copy').onclick = async () => {
                 try { await navigator.clipboard.writeText(list.tsv); $('lost-copy-msg').textContent = 'Copied.'; }
                 catch (_) { $('lost-copy-msg').textContent = 'Could not copy — select the table and copy it instead.'; }
@@ -693,8 +711,10 @@ async function applyRestores(picks) {
                 seconds: now[f] || 0,
                 chars: now[r.source === 'school' ? 'charsSchool' : 'charsLibrary'] || 0,
                 mistakes: now[r.source === 'school' ? 'mistakesSchool' : 'mistakesLibrary'] || 0 } };
-            await updateDoc(ref, restorePatch(cur));
-            changed.push({ uid: r.uid, date: r.date, source: r.source, added: Math.max(0, r.runs.seconds - cur.stored.seconds) });
+            const patch = restorePatch(cur);
+            await updateDoc(ref, patch);
+            changed.push({ uid: r.uid, date: r.date, key: r.key, patch, latest: now,
+                           source: r.source, added: Math.max(0, r.runs.seconds - cur.stored.seconds) });
             if (!stamped.has(r.uid) || stamped.get(r.uid) < r.date) stamped.set(r.uid, r.date);
             done++;
         } catch (e) { failed++; lastErr = e.message; console.warn('[teach] restore', r.key, e); }
@@ -730,7 +750,7 @@ function changedList(changed) {
         <table id="lost-changed"><thead><tr><th>Student</th><th>Email</th><th>ID</th><th>Class</th><th>Days</th><th class="num">Added</th></tr></thead><tbody>${people.map(p => `
         <tr><td>${studentLink(p.uid, p.name || p.uid)}</td><td>${esc(p.email)}</td><td class="src" title="${esc(p.uid)}">${esc(p.uid.slice(0, 8))}</td>
             <td>${esc(p.cls)}</td><td>${p.dates.map(dayLabel).join(', ')}</td><td class="num">${formatTime(p.added)}</td></tr>`).join('')}
-        </tbody></table><div class="bar"><button id="lost-copy">Copy list</button> <span class="src" id="lost-copy-msg">paste into a spreadsheet: name, email, ID, class, days, added</span></div>` };
+        </tbody></table><div class="bar"><button id="lost-csv" class="primary">Export CSV for these dates</button> <button id="lost-copy">Copy list</button> <span class="src" id="lost-copy-msg">the CSV is the class export, with the restored minutes in it · Copy list pastes this table into a spreadsheet</span></div>` };
 }
 
 function exportCsv() {

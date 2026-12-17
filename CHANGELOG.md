@@ -1,5 +1,9 @@
 # CHANGELOG — TypeThatBook
 
+## Round 175 — Export CSV from the Changed list
+
+Jake: *"only if there's also an 'export csv for the week' button there. Otherwise, I have to close the window that tells me who to pay attention to in order to get the export."* **Export CSV for these dates** sits beside Copy list. It only appears after a restore the teacher approved. The restored values are written into the class view's loaded copies (`classDocs`, the day re-read just before the write plus the patch) and `buildClassRows()` (factored out of loadClass) rebuilds the table, so the on-screen totals and the CSV carry the new minutes without pressing Load or reading anything. teach.js v0.10.0; teach-page-test downloads it and finds Ann's restored minutes.
+
 ## Round 174 — who changed
 
 Jake: *"When I run the lost minutes report, could you create a list of the names and/or IDs that changed? Most of the time, it's too many to matter, but when it's only a few, it will make a big difference."* After Find lost minutes restores (from its dialog or the list's button), a **Changed** table follows: one row per student — name (a link to their page), email, ID (first 8, full on hover), class, the days restored, the time added — and **Copy list**, tab-separated so it pastes into a spreadsheet as columns. Built from what the class view already loaded: no reads. `applyRestores()` now returns `changed`. teach.js v0.9.0; teach-page-test checks the list.

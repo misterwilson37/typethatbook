@@ -235,6 +235,11 @@ check(!csv2.some(l => /Not mine/.test(l)), 'no class that is not mine');
   check(/Changed \(1 student\)/.test(await page.innerText('#lost-changed-out')) && /Ann Able/.test(ch) && /ann@x/.test(ch) && /Period 1/.test(ch) && /12m 56s/.test(ch),
         'after restoring, a Changed list names Ann, her email and class, and the 12m 56s added');
   check(!!(await page.$('#lost-copy')), 'with a Copy list button');
+  // ⭐ Round 175 — and the class CSV, from right there, already carrying the restored minutes (no reload).
+  const [dl3] = await Promise.all([page.waitForEvent('download'), page.click('#lost-csv')]);
+  const csv3 = readFileSync(await dl3.path(), 'utf8');
+  const annRow = csv3.split('\n').find(l => l.startsWith('Ann Able,')) || '';
+  check(Number(annRow.split(',')[2]) >= 776, 'Export CSV from the Changed list includes Ann\'s restored 12m 56s (' + annRow.split(',')[2] + ' s)');
 }
 // ⭐ Round 173 — the student page says when a day doesn't add up, from what it already loaded.
 {
