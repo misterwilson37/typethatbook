@@ -1,4 +1,9 @@
-// learn.js v2.59.0
+// learn.js v2.60.0
+//
+// v2.60.0 — ⭐ Round 173: A REFUSED SAVE RE-READS THE SERVER. reseedToday() drops readWeek()'s
+// per-load memo first; without it a tab refused by the rules' floor rebuilt the same too-low
+// numbers from its load-time copy and was refused for the rest of the period (12-11: 1m 53s
+// on record, 13m 14s of runs). lost-day-test Part H. Same in learn2.js.
 //
 // v2.59.0 — ⭐ Round 172: the idle wait — learnIdleMs() stretches the 3 s idle window by the
 // student's `reqIdlePct` (Teach, req-scale.js). Same change in learn2.js.
@@ -33,12 +38,7 @@
 //           with no "/ target". settings/goals supplies weekStartDay only. Goals
 //           cache key v2 → v3 in lockstep with game.js.
 //
-// v2.52.1 — Round 153: THE SIDE-HANDS CHOICE MOVED INTO keyboard.js, so Library
-//           (game.js v3.59.0) stores it identically. No behaviour change in School:
-//           same Settings row, same account field, same 7-day cache — the cache read
-//           and write are keyboard.js's readHandGuideCache()/writeHandGuideCache()
-//           now, and HAND_GUIDE_MODES is imported from there. Rule 9: one home.
-//
+// ⚠️ v2.52.1's ENTRY IS IN CHANGELOG.md § ARCHIVED FILE HEADERS (Round 173, 8-entry budget).
 // ⚠️ v2.52.0's ENTRY IS IN CHANGELOG.md § ARCHIVED FILE HEADERS (Round 172, 8-entry budget).
 // ⚠️ v2.51.0's ENTRY IS IN CHANGELOG.md § ARCHIVED FILE HEADERS (Round 171, 8-entry budget).
 //
@@ -168,7 +168,7 @@ import {
 // steps tell Jake to read THIS. It sat at "2.23.1" across five releases. Bump it
 // in the SAME EDIT as the header entry above, always.
 // tests/version-stamp-test.mjs now fails the suite if you do not.
-const LEARN_VERSION = "2.59.0";
+const LEARN_VERSION = "2.60.0";
 
 // Hand the shared session queue its Firestore surface, once, at module scope.
 // session-log.js imports no SDK of its own on purpose — see that file.
@@ -371,6 +371,13 @@ function markSeeded(dateStr) { statsSeededDay = dateStr; seedBase = pickDayKeys(
 // daylog.js reseedFromRead(). false = the read failed: write no day total.
 async function reseedToday(dateStr) {
     try {
+        // ⚠️⚠️ Round 173 — FROM THE SERVER, NEVER THE MEMO. readWeek() memoises per load, so
+        // without this a tab whose save was refused (rules v2.21.0: a save may not lower the
+        // day, which a second tab's earlier save had raised) "re-read" its own load-time copy,
+        // rebuilt the same too-low numbers and was refused on every save for the rest of the
+        // period. The day froze at the other tab's figure (Jake, 12-11: 1m 53s on record,
+        // 13m 14s of runs — runs 1 and 2 exactly). lost-day-test Part H.
+        invalidateWeek(currentUser.uid);
         const read = await readWeek({ db, doc, getDoc, uid: currentUser.uid, dateStr, weekStartDay: goals.weekStartDay });
         if (!reseedFromRead(statsData, read, dateStr, seedBaseDay === dateStr ? seedBase : null)) {
             console.warn('[TTB] Day-log read failed — today\'s total NOT written; kept locally, will retry.');

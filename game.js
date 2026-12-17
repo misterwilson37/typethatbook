@@ -1,4 +1,9 @@
-// game.js v3.67.0
+// game.js v3.68.0
+//
+// v3.68.0 — ⭐ Round 173: A REFUSED SAVE RE-READS THE SERVER. reseedToday() drops readWeek()'s
+// per-load memo first; without it a tab refused by the rules' floor rebuilt the same too-low
+// numbers from its load-time copy and was refused for the rest of the period (12-11: 1m 53s
+// on record, 13m 14s of runs). lost-day-test Part H.
 //
 // v3.67.0 — ⭐ Round 172: THE IDLE WAIT and THE RED PAGE. idleMs()/afkMs() stretch the 2 s credit
 // window and the 5 s break screen by the student's `reqIdlePct` (Teach, req-scale.js). And while
@@ -41,16 +46,7 @@
 //           anything else shows the skeleton). The menu's select is rebuilt when the View
 //           select changes. No extra reads: handGuideAdv rides in profileInfo.
 //
-// v3.60.0 — Round 157: ⭐ SKELETON HANDS IN ADVENTURE. In Adventure view the keyboard-side
-//           hands are a skeleton (hand-skeleton.js) instead of the Classic hand; Classic
-//           view is unchanged. Same Settings choice, same colours, same SHIFT/SPACE rules —
-//           a finger lights by painting its bones. ⚠️ LOADED ON DEMAND: hand-skeleton.js is
-//           ~50KB of path data, dynamically imported the first time Adventure shows hands
-//           (the way adventure-renderer.js is), so Classic never downloads it. Until it
-//           arrives the keyboard side simply shows no hands; if it FAILS to load, the
-//           Classic hand is used so a student is never left with none. Switching views
-//           re-draws the hands (applyViewMode → mountSideHands).
-//
+// ⚠️ v3.60.0's ENTRY IS IN CHANGELOG.md § ARCHIVED FILE HEADERS (Round 173, 8-entry budget).
 // ⚠️ v3.59.0's ENTRY IS IN CHANGELOG.md § ARCHIVED FILE HEADERS (Round 172, 8-entry budget).
 // ⚠️ v3.58.0's ENTRY IS IN CHANGELOG.md § ARCHIVED FILE HEADERS (Round 171, 8-entry budget).
 //
@@ -147,7 +143,7 @@ import { getFunctions, httpsCallable } from "https://www.gstatic.com/firebasejs/
 // therefore invisible from the chair. Bump it in the SAME EDIT as the header
 // entry above, always. tests/version-stamp-test.mjs now fails the suite if you
 // do not.
-const VERSION = "3.67.0";
+const VERSION = "3.68.0";
 
 // Hand the shared session queue its Firestore surface. Done at module scope,
 // once, because session-log.js imports no SDK of its own on purpose — one page
@@ -1896,6 +1892,13 @@ function markSeeded(dateStr) { statsSeededDay = dateStr; seedBase = pickDayKeys(
 // daylog.js reseedFromRead(). false = the read failed: write no day total.
 async function reseedToday(dateStr) {
     try {
+        // ⚠️⚠️ Round 173 — FROM THE SERVER, NEVER THE MEMO. readWeek() memoises per load, so
+        // without this a tab whose save was refused (rules v2.21.0: a save may not lower the
+        // day, which a second tab's earlier save had raised) "re-read" its own load-time copy,
+        // rebuilt the same too-low numbers and was refused on every save for the rest of the
+        // period. The day froze at the other tab's figure (Jake, 12-11: 1m 53s on record,
+        // 13m 14s of runs — runs 1 and 2 exactly). lost-day-test Part H.
+        invalidateWeek(currentUser.uid);
         const read = await readWeek({ db, doc, getDoc, uid: currentUser.uid, dateStr, weekStartDay: goals.weekStartDay });
         if (!reseedFromRead(statsData, read, dateStr, seedBaseDay === dateStr ? seedBase : null)) {
             console.warn('[TTB] Day-log read failed — today\'s total NOT written; kept locally, will retry.');

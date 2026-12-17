@@ -135,7 +135,11 @@ console.log('\nF — teach.js');
     eq('F1 ⚠️ counts BEFORE it reads, and asks', find.indexOf('getCountFromServer') >= 0
         && find.indexOf('getCountFromServer') < find.indexOf('confirm(') && find.indexOf('confirm(') < find.indexOf('getDocs('), true);
     eq('F2 ⚠️ never scans today', /filter\(d => d < today\(\)/.test(find), true);
-    const rest = fn('restoreLost');
+    // Round 173 — the write loop moved into applyRestores(), shared with the student page's Fix it.
+    const rest = fn('applyRestores');
+    eq('F3a Find lost minutes restores through applyRestores()', /await applyRestores\(picks\)/.test(fn('restoreLost')), true);
+    eq('F3b the student page\'s "doesn\'t add up" Fix it uses the same path, from data already loaded',
+       /findLostDays\(\{ logs: new Map\(\[\[stu\.uid \+ '_' \+ date, log\]\]\)/.test(src) && /await applyRestores\(off\)/.test(src), true);
     eq('F3 ⚠️ re-reads each day before writing it', rest.indexOf('getDoc(ref)') >= 0 && rest.indexOf('getDoc(ref)') < rest.indexOf('updateDoc(ref'), true);
     eq('F4 writes only through restorePatch()', /updateDoc\(ref, restorePatch\(/.test(rest), true);
     eq('F5 ⚠️ 171c runs are read by STUDENT and day, never only by the class stamp',

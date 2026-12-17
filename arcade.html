@@ -1,7 +1,9 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-<!-- arcade.html v3.25.0 — Round 171: a tab left open past midnight re-reads the day before it
+<!-- arcade.html v3.26.0 — Round 173: its re-read after a refused save drops readWeek()'s memo first
+     (the same frozen-day defect as the School and Library pages; lost-day-test H6).
+     arcade.html v3.25.0 — Round 171: a tab left open past midnight re-reads the day before it
      banks Arcade seconds (ARCADE_BASE_DAY), instead of writing yesterday's base onto today.
 
      arcade.html v3.24.0 — Round 164: ⭐ "Wipe today" reaches this page — it listens to the
@@ -984,7 +986,7 @@ import { GAME_LAYOUT_VERSION } from './game-layout.js';
 // reported. A module that can silently remove a panel must be reportable from
 // the classroom. ⚠️ It reaches no Firebase, so importing it here is safe.
 import { GAME_NAMES_VERSION } from './game-names.js';
-const ARCADE_PAGE_VERSION = '3.25.0';
+const ARCADE_PAGE_VERSION = '3.26.0';
 // ⚠️⚠️ THE ARCADE IS DELIBERATELY ABSENT FROM versions.js SOURCES (Jake's
 // ruling: a draft is not a version, and while the games were inert the build
 // panel had no business fetching eight modules no student loaded). That is still
@@ -1048,7 +1050,7 @@ import { collection, getDocs, doc, getDoc, setDoc, updateDoc, arrayUnion, onSnap
 import { watchAccount, savesLocked, isTombstone } from './day-wipe.js';
 import { onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-auth.js";
 import { runPlan, gatesForRun, chunkSequence } from './run-grade.js';
-import { readWeek, localDateStr, dayLogPayloadFor } from './daylog.js';
+import { readWeek, invalidateWeek, localDateStr, dayLogPayloadFor } from './daylog.js';
 // ⚠️⚠️ A SURFACE THAT READS A WEEK MUST HEAL THE MIRROR (ROADMAP 50).
 // mirror-heal-test.mjs DISCOVERS readWeek() call sites rather than naming the
 // known three, precisely so a fourth surface arriving unhealed is caught — and
@@ -1273,6 +1275,7 @@ async function flushArcadeSeconds() {
     if (ARCADE_BASE_DAY !== dateStr) {
         // ⭐ Round 171 — not read for this day (midnight passed). Re-read before writing.
         try {
+            invalidateWeek(ARCADE_UID);   // ⚠️ Round 173 — from the server, never this load's memo
             const wk = await readWeek({ db, doc, getDoc, uid: ARCADE_UID, dateStr });
             if (!wk || !wk.ok) { console.warn('[arcade] day read failed — seconds kept for the next flush'); return; }
             ARCADE_BASE = Object.assign({ seconds: 0, chars: 0, mistakes: 0 },

@@ -1,3 +1,5 @@
+// teach.js v0.8.0 — Round 173: a day whose runs (opened) show a minute or more than its record says
+// "Whoops — that doesn't add up" with Fix it (raise-only, Find lost minutes' rule); "Fill in from runs".
 // teach.js v0.7.0 — Round 172: "Idle wait (%)" beside Speed and Accuracy, on the class settings
 // and the student page (req-scale.js reqIdlePct).
 // teach.js v0.6.0 — Round 171e: when Find lost minutes finishes, the page scrolls to its list and a
@@ -55,7 +57,7 @@ import { formatTime, datesInRange, rangePreset, dayRow, idleSuspect, rollUp, toC
 import { isTombstone } from './day-wipe.js';
 import { findLostDays, restorePatch, MIN_GAP_SECONDS } from './lost-minutes.js';
 
-export const TEACH_VERSION = '0.7.0';
+export const TEACH_VERSION = '0.8.0';
 
 const FS = { collection, getDocs, query, where, doc, getDoc, setDoc, updateDoc, deleteDoc,
              deleteField, serverTimestamp };
@@ -652,6 +654,17 @@ async function restoreLost(confirmed = false) {
     if (!confirmed && !confirm(`Restore ${picks.length} day${picks.length === 1 ? '' : 's'}, adding ${formatTime(added)} in all?\n\n`
         + `Each day is raised to what its own runs show and never lowered. Each changed day is marked with what it was.`)) return;
     msg.className = 'msg'; msg.textContent = 'Restoring…';
+    const { done, skipped, failed, lastErr } = await applyRestores(picks);
+    msg.className = 'msg ' + (failed ? 'bad' : 'ok');
+    msg.textContent = `Restored ${done} day${done === 1 ? '' : 's'}.` + (skipped ? ` ${skipped} already fine.` : '')
+        + (failed ? ` ${failed} failed: ${lastErr}${/permission/i.test(lastErr) ? ' — correcting days needs a building-wide staff account.' : ''}` : '')
+        + (done ? ' Press Load to see the new totals.' : '');
+}
+
+// Raise each row's day to its runs (lost-minutes.js restorePatch), re-reading the day first,
+// then stamp each student so their closed-day cache drops the old figure. Shared by Find lost
+// minutes and the student page's "doesn't add up" fix (Round 173).
+async function applyRestores(picks) {
     let done = 0, skipped = 0, failed = 0, lastErr = '';
     const stamped = new Map();
     for (const r of picks) {
@@ -676,10 +689,7 @@ async function restoreLost(confirmed = false) {
         try { await updateDoc(doc(db, 'users', uid), { logsChangedAt: serverTimestamp(), logsChangedDay: date }); }
         catch (e) { console.warn('[teach] restore stamp', uid, e); }
     }
-    msg.className = 'msg ' + (failed ? 'bad' : 'ok');
-    msg.textContent = `Restored ${done} day${done === 1 ? '' : 's'}.` + (skipped ? ` ${skipped} already fine.` : '')
-        + (failed ? ` ${failed} failed: ${lastErr}${/permission/i.test(lastErr) ? ' — correcting days needs a building-wide staff account.' : ''}` : '')
-        + (done ? ' Press Load to see the new totals.' : '');
+    return { done, skipped, failed, lastErr };
 }
 
 function exportCsv() {
@@ -840,6 +850,7 @@ $('stu-wipe').onclick = async () => {
 };
 
 let lastDays = [];
+const stuLogs = new Map();   // Round 173 — date → the typing_logs doc as loaded (no extra reads)
 async function loadStudentDays() {
     if (!stu.uid || !stu.data) return;
     const dates = datesInRange($('stu-start').value, $('stu-end').value);
@@ -848,10 +859,11 @@ async function loadStudentDays() {
     const plan = planReads(ledgerFrom(stu.data, stu.uid), dates, { always: dates.includes(today()) ? [today()] : [] });
     st.textContent = `Reading ${plan.fetch.length} day${plan.fetch.length === 1 ? '' : 's'}…`;
     const days = [];
+    stuLogs.clear();
     await pool(plan.fetch.map(date => ({ date })), async ({ date }) => {
         try {
             const s = await getDoc(doc(db, 'typing_logs', stu.uid + '_' + date));
-            if (s.exists()) days.push(dayRow(s.data(), date));
+            if (s.exists()) { days.push(dayRow(s.data(), date)); stuLogs.set(date, s.data()); }
         } catch (_) {}
     });
     days.sort((a, b) => b.date.localeCompare(a.date));
@@ -922,7 +934,19 @@ async function renderRuns(row, date) {
         }
         rows.sort((a, b) => String(a.at || '').localeCompare(String(b.at || '')));
         const tot = rows.reduce((a, r) => a + r.seconds, 0);
-        row.innerHTML = `<td colspan="7">${rows.length ? `<table><thead><tr><th>Time</th><th>Where</th><th>What</th>
+        // ⭐ Round 173 — "WHOOPS, THAT DOESN'T ADD UP." The runs just read and the day already
+        // loaded, compared with Find lost minutes' own rule (lost-minutes.js): no extra reads.
+        // Today is left alone — an open tab may simply not have saved yet.
+        const log = stuLogs.get(date);
+        const sessions = [];
+        snap.forEach(d => sessions.push({ id: d.id, data: d.data() }));
+        const off = log ? findLostDays({ logs: new Map([[stu.uid + '_' + date, log]]), sessions, today: today() }).lost : [];
+        const arcade = (log && log.secondsArcade) || 0;
+        const fillSecs = tot + arcade;
+        const offHtml = off.length ? `<div class="msg bad dt-off">⚠️ Whoops — that doesn't add up. ${off.map(o =>
+            `${o.source === 'school' ? 'School' : 'Library'} runs show <b>${formatTime(o.runs.seconds)}</b>, but the day has <b>${formatTime(o.stored.seconds)}</b>`).join('; ')}.
+            <button class="primary dt-fix">Fix it</button> <span class="src">raises the day to its runs, never lowers it, and notes what it was</span></div>` : '';
+        row.innerHTML = `<td colspan="7">${offHtml}${rows.length ? `<table><thead><tr><th>Time</th><th>Where</th><th>What</th>
             <th>Run</th><th>Grade</th><th class="num">Length</th><th class="num">WPM</th><th class="num">Accuracy</th><th></th></tr></thead><tbody>${rows.map((r, i) => `
             <tr><td>${esc(String(r.at || '').slice(11, 16))}</td><td>${esc(r.source)}</td>
                 <td>${esc(r.what)}</td><td>${r.runIdx != null ? 'run ' + (r.runIdx + 1) + (r.parts > 1 ? ` <span class="src">(${r.parts} parts)</span>` : '') : ''}</td>
@@ -934,10 +958,28 @@ async function renderRuns(row, date) {
                 <span class="src">Set this day's time:</span>
                 <input type="number" min="0" class="dt-min" style="width:5em"> min <input type="number" min="0" max="59" class="dt-sec" style="width:4em"> s
                 <button class="dt-save">Save</button>
-                <span class="src">replaces the whole day with this one number (runs listed: ${formatTime(tot)})</span>
+                <button class="dt-fill" title="Puts the runs' total${arcade ? ' plus this day\'s Arcade time (Arcade keeps no runs)' : ''} in the boxes. Nothing is saved until you press Save.">Fill in from runs</button>
+                <span class="src">replaces the whole day with this one number (runs listed: ${formatTime(tot)}${arcade ? ` + Arcade ${formatTime(arcade)}` : ''})</span>
             </div><div class="msg dt-msg"></div></td>`;
         row.querySelectorAll('[data-del]').forEach(b => b.onclick = () => deleteRow(row, date, rows[Number(b.dataset.del)], rows));
         row.querySelector('.dt-save').onclick = () => saveDayTime(row, date);
+        row.querySelector('.dt-fill').onclick = () => {
+            row.querySelector('.dt-min').value = Math.floor(fillSecs / 60);
+            row.querySelector('.dt-sec').value = fillSecs % 60;
+        };
+        const fix = row.querySelector('.dt-fix');
+        if (fix) fix.onclick = async () => {
+            fix.disabled = true;
+            const box = row.querySelector('.dt-off');
+            const r = await applyRestores(off);
+            if (r.failed) { box.innerHTML = 'Could not fix it: ' + esc(r.lastErr) + (/permission/i.test(r.lastErr) ? ' — correcting days needs a building-wide staff account.' : ''); fix.disabled = false; return; }
+            const smsg = $('stu-msg');
+            smsg.className = 'msg ok';
+            smsg.textContent = r.done ? `Fixed ${date}: raised to what its runs show.` : `${date} was already fine.`;
+            await loadStudentDays();
+            const tr = $('stu-days-body').querySelector(`tr[data-date="${date}"]`);
+            if (tr) toggleRuns(tr);
+        };
     } catch (e) { row.innerHTML = `<td colspan="7" class="src">Could not load runs: ${esc(e.message)}</td>`; }
 }
 

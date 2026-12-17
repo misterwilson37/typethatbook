@@ -1,4 +1,9 @@
-// learn2.js v0.19.0-staging
+// learn2.js v0.20.0-staging
+//
+// v0.20.0 — ⭐ Round 173: A REFUSED SAVE RE-READS THE SERVER. reseedToday() drops readWeek()'s
+// per-load memo first; without it a tab refused by the rules' floor rebuilt the same too-low
+// numbers from its load-time copy and was refused for the rest of the period (12-11: 1m 53s
+// on record, 13m 14s of runs). lost-day-test Part H. Same in learn.js.
 //
 // v0.19.0 — ⭐ Round 172: the idle wait — learnIdleMs() stretches the 3 s idle window by the
 // student's `reqIdlePct` (Teach, req-scale.js). Same change in learn.js.
@@ -421,7 +426,7 @@ import { mount as mountDeadline } from "./game-deadline.js";
 // number, not a deploy number: it means nothing to any student-facing page,
 // the way game-deadline.js's own 1.0.0 meant nothing until Round 82's ruling
 // that "nothing to this moment has had a version" applied to it.
-const LEARN_VERSION = "0.19.0-staging";
+const LEARN_VERSION = "0.20.0-staging";
 
 // Hand the shared session queue its Firestore surface, once, at module scope.
 // session-log.js imports no SDK of its own on purpose — see that file.
@@ -624,6 +629,13 @@ function markSeeded(dateStr) { statsSeededDay = dateStr; seedBase = pickDayKeys(
 // daylog.js reseedFromRead(). false = the read failed: write no day total.
 async function reseedToday(dateStr) {
     try {
+        // ⚠️⚠️ Round 173 — FROM THE SERVER, NEVER THE MEMO. readWeek() memoises per load, so
+        // without this a tab whose save was refused (rules v2.21.0: a save may not lower the
+        // day, which a second tab's earlier save had raised) "re-read" its own load-time copy,
+        // rebuilt the same too-low numbers and was refused on every save for the rest of the
+        // period. The day froze at the other tab's figure (Jake, 12-11: 1m 53s on record,
+        // 13m 14s of runs — runs 1 and 2 exactly). lost-day-test Part H.
+        invalidateWeek(currentUser.uid);
         const read = await readWeek({ db, doc, getDoc, uid: currentUser.uid, dateStr, weekStartDay: goals.weekStartDay });
         if (!reseedFromRead(statsData, read, dateStr, seedBaseDay === dateStr ? seedBase : null)) {
             console.warn('[TTB] Day-log read failed — today\'s total NOT written; kept locally, will retry.');

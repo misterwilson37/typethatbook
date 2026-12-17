@@ -1,5 +1,11 @@
 # CHANGELOG — TypeThatBook
 
+## Round 173 — the frozen day, and "that doesn't add up"
+
+**The defect** (Jake, 12-17, a 12-11 School day: 1m 53s / 236 chars on record, 13m 14s of runs). The record is runs 1 and 2 exactly (1m 5s + 48s), saved by one copy of School. A second copy, open from earlier, then typed runs 3–10; its first save carried fewer characters than the 236 already stored, so rules v2.21.0's floor refused it (correctly — before the floor, that save would have *erased* runs 1–2). The page then unseeded and "re-read" — but `reseedToday()` called `readWeek()`, which is memoised per load, so it got back its own load-time copy (an empty day), rebuilt the same too-low numbers, and was refused on every save for the rest of the period. **Fix:** `reseedToday()` (game.js v3.68.0, learn.js v2.60.0, learn2.js v0.20.0) and arcade.html v3.26.0's re-read call `invalidateWeek()` first. lost-day-test Part H drives two tabs, each with its own daylog.js (its own memo), against a fake Firestore that enforces the floor: H1 freezes at exactly 113 s with the shipped code; H2–H4 reach 794 s after one refusal with the fix. ⚠️ The first draft of H shared one daylog.js between the two tabs, so tab A's save cleared tab B's memo and the test passed against the broken code — a browser tab never shares that memo.
+
+**Teach: "Whoops — that doesn't add up"** (teach.js v0.8.0). Opening a day on the student page already reads its runs; the page now compares them with the day it already loaded (lost-minutes.js `findLostDays`, Find lost minutes' own rule: a minute or more, never today) and, when short, says so with **Fix it** — raise-only, re-read first, the student stamped, through `applyRestores()`, now shared with Find lost minutes. No extra reads. And **Fill in from runs** beside "Set this day's time" puts the runs' total (plus the day's Arcade time, which keeps no runs) in the boxes; nothing is saved until Save. teach-page-test covers both.
+
 ## Round 172 — the idle wait, and a red page when time is not counting
 
 **Idle wait (%)** (Jake, 2026-12-11: *"a student with extreme special needs who can't go fast enough to hit the keys before it changes to the idle pop-up … I need to be able to control the idle time from the teacher side"*). A third box beside Speed and Accuracy, on Teach's class settings and student page: `reqIdlePct`, a whole number 100..1000, student's replaces class's (req-scale.js v1.1.0 `resolveReq` → `idlePct`, `scaleIdleMs()`). It stretches every idle window the student meets: Library's 2 s credit window and 5 s break screen (game.js `idleMs()`/`afkMs()`), and School's 3 s (learn.js/learn2.js `learnIdleMs()`). ⚠️ School's graded clock and day clock are one clock (Jake's ruling), so a longer wait also counts those pauses in the run's WPM — pair a long wait with a lower Speed requirement. Arcade games keep their own 3 s. Reports' "Adjusted" wording gains "idle wait N%". staff-actions.js v1.2.0: `saveStudentReq({ idle })` / `classReqPatch(…, idleRaw)`; omitted (Reports' dialog), the field is untouched. **Rules v2.22.0** (published by Jake) let staff set it on users/{uid} and stop a student setting their own.
@@ -14506,6 +14512,34 @@ Moved verbatim. Nothing deleted.
 //           child really is producing the wrong character and the banner says
 //           so. DO NOT "fix" the e.key comparison — this file teaches capitals,
 //           and forgiving case would make every capital drill unfailable.
+```
+
+### game.js v3.60.0 — archived by Round 173, 8-entry budget
+
+Moved verbatim. Nothing deleted.
+
+```
+// v3.60.0 — Round 157: ⭐ SKELETON HANDS IN ADVENTURE. In Adventure view the keyboard-side
+//           hands are a skeleton (hand-skeleton.js) instead of the Classic hand; Classic
+//           view is unchanged. Same Settings choice, same colours, same SHIFT/SPACE rules —
+//           a finger lights by painting its bones. ⚠️ LOADED ON DEMAND: hand-skeleton.js is
+//           ~50KB of path data, dynamically imported the first time Adventure shows hands
+//           (the way adventure-renderer.js is), so Classic never downloads it. Until it
+//           arrives the keyboard side simply shows no hands; if it FAILS to load, the
+//           Classic hand is used so a student is never left with none. Switching views
+//           re-draws the hands (applyViewMode → mountSideHands).
+```
+
+### learn.js v2.52.1 — archived by Round 173, 8-entry budget
+
+Moved verbatim. Nothing deleted.
+
+```
+// v2.52.1 — Round 153: THE SIDE-HANDS CHOICE MOVED INTO keyboard.js, so Library
+//           (game.js v3.59.0) stores it identically. No behaviour change in School:
+//           same Settings row, same account field, same 7-day cache — the cache read
+//           and write are keyboard.js's readHandGuideCache()/writeHandGuideCache()
+//           now, and HAND_GUIDE_MODES is imported from there. Rule 9: one home.
 ```
 
 ### game.js v3.59.0 — archived by Round 172, 8-entry budget

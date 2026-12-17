@@ -6,6 +6,8 @@
 >
 > ✅ **Deployed state:** rules **v2.22.0 are published** (Jake, Round 172). Bump `appVersion.nonce` with this deploy.
 >
+> ⚠️⚠️ **Round 173: A RE-READ AFTER A REFUSED SAVE MUST GO TO THE SERVER** — `invalidateWeek()` before `readWeek()` in every `reseedToday()` and arcade's re-read. readWeek() is memoised per load; the memo answered with the load-time day and the tab was refused all period (lost-day-test H). Teach's student page flags a day whose opened runs don't add up (Fix it / Fill in from runs).
+>
 > ⭐ **Round 172:** `reqIdlePct` stretches idle windows (req-scale.js `scaleIdleMs()`; read them through `idleMs()`/`afkMs()`/`learnIdleMs()`, never the constants). Library's locked gate turns the page red (`ttb-not-counting`).
 >
 > ⚠️⚠️ **Round 171: A PAGE MAY NOT SAVE A DAY TOTAL FOR A DAY IT HAS NOT READ.** Every page writes

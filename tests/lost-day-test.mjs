@@ -196,6 +196,72 @@ console.log('\nF — two copies of School (12-10)');
     eq('F4 (why the base matters: without it the saved 19 s count twice)', A2.secondsSchool, 763);
 }
 
+console.log('\nH — ⚠️⚠️ Round 173: a refused save must re-read the SERVER, not the memo (12-11)');
+// Jake, 12-11: School 1m 53s / 236 chars on record, 13m 14s of runs — runs 1 and 2 exactly
+// (1m 5s + 48s). Copy B was open from before; copy A saved runs 1-2. Every later save from B
+// was below 236 chars, so rules v2.21.0 refused it; B "re-read" its load-time memo, rebuilt
+// the same numbers, and was refused for the rest of the period. Driven through the real
+// readWeek() memo and a fake Firestore that enforces the floor.
+{
+    const UID = 'kid12', D = '2026-12-11', id = `${UID}_${D}`;
+    const store = {};
+    const io = { db: {}, doc: (_db, _c, i) => ({ id: i }),
+                 getDoc: async (ref) => { const d = store[ref.id]; return { exists: () => !!d, data: () => d && { ...d } }; } };
+    const FIELDS = ['secondsSchool', 'charsSchool', 'mistakesSchool'];
+    const write = (patch) => {                       // firestore.rules noDayFieldDrops(), School's triple
+        const cur = store[id] || {};
+        for (const k of FIELDS) if (k in cur && !(patch[k] >= cur[k])) { const e = new Error('denied'); e.code = 'permission-denied'; throw e; }
+        store[id] = { ...cur, uid: UID, date: D, ...patch };
+    };
+    // A page in miniature, flush shaped exactly like learn.js's (reseed gate, wroteBase, unseed on denial).
+    // ⚠️ EACH TAB ITS OWN daylog.js — its own memo, as two browser tabs have. One shared module
+    // let A's save clear B's memo and hid the defect on the first draft of this test.
+    let tabN = 0;
+    const tab = async (freshReread) => { const M = await import(`../daylog.js?tab${++tabN}`);
+      const { readWeek, invalidateWeek, reseedFromRead, pickDayKeys } = M;
+      return { s: zeros(), seededDay: null, base: null,
+        async load() { invalidateWeek(UID); const r = await readWeek({ ...io, uid: UID, dateStr: D });
+                       reseedFromRead(this.s, r, D); this.seededDay = D; this.base = pickDayKeys(this.s); },
+        type(sec, ch, mi) { this.s.secondsSchool += sec; this.s.charsSchool += ch; this.s.mistakesSchool += mi;
+                            this.s.secondsToday += sec; this.s.charsToday += ch; this.s.mistakesToday += mi; },
+        async flush() {
+            if (this.seededDay !== D) {
+                if (freshReread) invalidateWeek(UID);
+                const r = await readWeek({ ...io, uid: UID, dateStr: D });
+                if (!reseedFromRead(this.s, r, D, this.base)) return 'unread';
+                this.seededDay = D; this.base = pickDayKeys(this.s);
+            }
+            const wrote = pickDayKeys(this.s);
+            try { write({ secondsSchool: this.s.secondsSchool, charsSchool: this.s.charsSchool, mistakesSchool: this.s.mistakesSchool });
+                  invalidateWeek(UID); this.base = wrote; return 'saved'; }
+            catch (e) { if (e.code === 'permission-denied') this.seededDay = null; return 'refused'; }
+        } }; };
+    const RUNS = [[114, 160, 24], [111, 157, 27], [113, 160, 21], [96, 160, 24], [95, 158, 14], [64, 107, 13], [69, 104, 19], [19, 35, 3]];
+    for (const fresh of [false, true]) {
+        for (const k of Object.keys(store)) delete store[k];
+        const B = await tab(fresh); await B.load();         // open from before, day empty
+        const A = await tab(fresh); await A.load();
+        A.type(113, 236, 18); await A.flush();       // runs 1-2 saved by copy A
+        const results = [];
+        for (const [sec, ch, mi] of RUNS) { B.type(sec, ch, mi); results.push(await B.flush()); results.push(await B.flush()); }
+        if (!fresh) eq('H1 ⚠️ the shipped reseed (memo): the day freezes at 1m 53s — reproduces 12-11',
+                       store[id].secondsSchool, 113);
+        else {
+            eq('H2 ⭐ re-read from the server: the day reaches 13m 14s', store[id].secondsSchool, 794);
+            eq('H3 …with every character from both copies', store[id].charsSchool, 236 + RUNS.reduce((a, r) => a + r[1], 0));
+            eq('H4 one refusal, then it recovers', results.filter(r => r === 'refused').length, 1);
+        }
+    }
+    const read = (f) => readFileSync(new URL('../' + f, import.meta.url), 'utf8');
+    for (const f of ['game.js', 'learn.js', 'learn2.js']) {
+        const fn = read(f).slice(read(f).indexOf('async function reseedToday('));
+        eq(`H5 ${f}: reseedToday() drops the memo before it reads`,
+           /invalidateWeek\(currentUser\.uid\);\s*const read = await readWeek\(/.test(fn.slice(0, 1600)), true);
+    }
+    eq('H6 arcade.html: its re-read drops the memo too',
+       /invalidateWeek\(ARCADE_UID\);[^\n]*\n\s*const wk = await readWeek\(/.test(read('arcade.html')), true);
+}
+
 console.log('\nG — a restored PAST day reaches the student (171d)');
 {
     const { watchAccount } = await import('../day-wipe.js');

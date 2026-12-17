@@ -24,7 +24,7 @@ const fx = {
   'classes/c2': { name: 'Period 2', schoolId: 's1', teacherUids: ['T1'], reqSpeedPct: 70 },
   'classes/cX': { name: 'Not mine', schoolId: 's1', teacherUids: ['T9'] },
   'settings/goals': { weekStartDay: 6 },
-  'users/a': { displayName: 'Ann Able', email: 'ann@x', classId: 'c1', schoolId: 's1', ttbLogDays: [T, Y], ttbLogDaysSince: '2026-01-01' },
+  'users/a': { displayName: 'Ann Able', email: 'ann@x', classId: 'c1', schoolId: 's1', ttbLogDays: [T, Y, ymd(new Date(now.getTime() - 3 * 86400000))], ttbLogDaysSince: '2026-01-01' },
   'users/b': { displayName: 'Ben Bold', email: 'ben@x', classId: 'c1', schoolId: 's1', reqAccPct: 110, ttbLogDays: [T], ttbLogDaysSince: '2026-01-01' },
   'users/c': { displayName: 'Cal Calm', email: 'cal@x', classId: 'c1', schoolId: 's1', ttbLogDays: [], ttbLogDaysSince: '2026-01-01' },
   'users/d': { displayName: 'Dee Dash', email: 'dee@x', classId: 'c2', schoolId: 's1', ttbLogDays: [T], ttbLogDaysSince: '2026-01-01' },
@@ -229,6 +229,36 @@ check(!csv2.some(l => /Not mine/.test(l)), 'no class that is not mine');
   check(w2.some(x => x.path === 'users/a' && x.data.logsChangedDay === P), 'and stamps the student so their week re-reads the day');
   page.off('dialog', noMore);
   check(!extra, 'restoring from the dialog asks nothing more');
+}
+// ⭐ Round 173 — the student page says when a day doesn't add up, from what it already loaded.
+{
+  const Q = ymd(new Date(now.getTime() - 3 * 86400000));
+  await page.evaluate((Q) => {
+    window.__store.set(`typing_logs/a_${Q}`, { uid: 'a', date: Q, classId: 'c1', schoolId: 's1', displayName: 'Ann Able',
+      secondsLibrary: 113, charsLibrary: 236, mistakesLibrary: 18, secondsArcade: 30 });
+    window.__store.set('typing_sessions/frozen1', { uid: 'a', date: Q, classId: 'c1', schoolId: 's1', source: 'library', bookId: 'alice1',
+      sprints: [{ at: Q + 'T13:21:00', seconds: 65, chars: 120, mistakes: 10 }, { at: Q + 'T13:22:00', seconds: 48, chars: 116, mistakes: 8 },
+                { at: Q + 'T13:34:00', seconds: 681, chars: 1041, mistakes: 145 }] });
+  }, Q);
+  await page.evaluate(() => { location.hash = '#/student/a'; });
+  await page.waitForSelector('#stu-days:not(.hidden)');
+  await page.fill('#stu-start', Q); await page.fill('#stu-end', Q);
+  await page.click('#stu-load');
+  await page.waitForSelector(`#stu-days-body tr[data-date="${Q}"]`);
+  await page.click(`#stu-days-body tr[data-date="${Q}"]`);
+  await page.waitForSelector('.runs .dt-off');
+  const off = await page.innerText('.runs .dt-off');
+  check(/doesn't add up/.test(off) && /13m 14s/.test(off) && /1m 53s/.test(off), 'an opened day whose runs show 13m 14s against 1m 53s says it doesn\'t add up');
+  await page.click('.runs .dt-fill');
+  check((await page.inputValue('.runs .dt-min')) === '13' && (await page.inputValue('.runs .dt-sec')) === '44',
+        '"Fill in from runs" puts runs + Arcade (13m 14s + 30s) in the boxes, saving nothing');
+  await page.click('.runs .dt-fix');
+  await page.waitForFunction(() => /Fixed/.test(document.getElementById('stu-msg').textContent));
+  const fixed = await page.evaluate((Q) => window.__store.get(`typing_logs/a_${Q}`), Q);
+  check(fixed.secondsLibrary === 794 && fixed.charsLibrary === 1277 && fixed.secondsArcade === 30 && /113s → 794s/.test(fixed.restoreNote),
+        'Fix it raises Library to its runs (794 s), leaves Arcade, and notes what it was');
+  await page.waitForSelector(`#stu-days-body tr[data-date="${Q}"] + tr.runs table`);
+  check(!(await page.$('.runs .dt-off')), 'reopened after the fix, the day adds up');
 }
 await page.waitForTimeout(2000);
 // Round 168 — Manage and School tools frame Admin's and Reports' own pages in embed mode.
