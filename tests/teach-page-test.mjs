@@ -229,6 +229,12 @@ check(!csv2.some(l => /Not mine/.test(l)), 'no class that is not mine');
   check(w2.some(x => x.path === 'users/a' && x.data.logsChangedDay === P), 'and stamps the student so their week re-reads the day');
   page.off('dialog', noMore);
   check(!extra, 'restoring from the dialog asks nothing more');
+  // ⭐ Round 174 — who changed, one row per student, ready to copy.
+  await page.waitForSelector('#lost-changed');
+  const ch = await page.innerText('#lost-changed');
+  check(/Changed \(1 student\)/.test(await page.innerText('#lost-changed-out')) && /Ann Able/.test(ch) && /ann@x/.test(ch) && /Period 1/.test(ch) && /12m 56s/.test(ch),
+        'after restoring, a Changed list names Ann, her email and class, and the 12m 56s added');
+  check(!!(await page.$('#lost-copy')), 'with a Copy list button');
 }
 // ⭐ Round 173 — the student page says when a day doesn't add up, from what it already loaded.
 {

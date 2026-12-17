@@ -1,3 +1,5 @@
+// teach.js v0.9.0 — Round 174: after Find lost minutes restores, a "Changed" list — one row per student
+// (name, email, ID, class, days, added) and Copy list.
 // teach.js v0.8.0 — Round 173: a day whose runs (opened) show a minute or more than its record says
 // "Whoops — that doesn't add up" with Fix it (raise-only, Find lost minutes' rule); "Fill in from runs".
 // teach.js v0.7.0 — Round 172: "Idle wait (%)" beside Speed and Accuracy, on the class settings
@@ -57,7 +59,7 @@ import { formatTime, datesInRange, rangePreset, dayRow, idleSuspect, rollUp, toC
 import { isTombstone } from './day-wipe.js';
 import { findLostDays, restorePatch, MIN_GAP_SECONDS } from './lost-minutes.js';
 
-export const TEACH_VERSION = '0.8.0';
+export const TEACH_VERSION = '0.9.0';
 
 const FS = { collection, getDocs, query, where, doc, getDoc, setDoc, updateDoc, deleteDoc,
              deleteField, serverTimestamp };
@@ -614,7 +616,7 @@ function renderLost(lost, noRecord, read) {
         <tr><td><input type="checkbox" class="lost-pick" data-i="${i}" checked></td><td>${studentLink(r.uid, who(r.uid))}</td>
             <td>${dayLabel(r.date)}</td><td>${where(r.source)}</td><td class="num">${formatTime(r.stored.seconds)}</td>
             <td class="num">${formatTime(r.runs.seconds)}</td><td class="num">${formatTime(Math.max(r.stored.seconds, r.runs.seconds))}</td></tr>`).join('')}
-        </tbody></table><div class="bar"><button id="lost-restore" class="primary">Restore checked</button></div><div class="msg" id="lost-msg"></div>` + extra;
+        </tbody></table><div class="bar"><button id="lost-restore" class="primary">Restore checked</button></div><div class="msg" id="lost-msg"></div><div id="lost-changed-out"></div>` + extra;
     $('lost-all').onchange = e => out.querySelectorAll('.lost-pick').forEach(c => c.checked = e.target.checked);
     $('lost-restore').onclick = () => restoreLost();
     showLostSummary(lost);
@@ -654,11 +656,23 @@ async function restoreLost(confirmed = false) {
     if (!confirmed && !confirm(`Restore ${picks.length} day${picks.length === 1 ? '' : 's'}, adding ${formatTime(added)} in all?\n\n`
         + `Each day is raised to what its own runs show and never lowered. Each changed day is marked with what it was.`)) return;
     msg.className = 'msg'; msg.textContent = 'Restoring…';
-    const { done, skipped, failed, lastErr } = await applyRestores(picks);
+    const { done, skipped, failed, lastErr, changed } = await applyRestores(picks);
     msg.className = 'msg ' + (failed ? 'bad' : 'ok');
     msg.textContent = `Restored ${done} day${done === 1 ? '' : 's'}.` + (skipped ? ` ${skipped} already fine.` : '')
         + (failed ? ` ${failed} failed: ${lastErr}${/permission/i.test(lastErr) ? ' — correcting days needs a building-wide staff account.' : ''}` : '')
         + (done ? ' Press Load to see the new totals.' : '');
+    const list = changedList(changed);
+    const box = $('lost-changed-out');
+    if (box) {
+        box.innerHTML = list ? list.html : '';
+        if (list) {
+            $('lost-copy').onclick = async () => {
+                try { await navigator.clipboard.writeText(list.tsv); $('lost-copy-msg').textContent = 'Copied.'; }
+                catch (_) { $('lost-copy-msg').textContent = 'Could not copy — select the table and copy it instead.'; }
+            };
+            box.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }
+    }
 }
 
 // Raise each row's day to its runs (lost-minutes.js restorePatch), re-reading the day first,
@@ -666,7 +680,7 @@ async function restoreLost(confirmed = false) {
 // minutes and the student page's "doesn't add up" fix (Round 173).
 async function applyRestores(picks) {
     let done = 0, skipped = 0, failed = 0, lastErr = '';
-    const stamped = new Map();
+    const stamped = new Map(), changed = [];
     for (const r of picks) {
         try {
             const ref = doc(db, 'typing_logs', r.key);
@@ -680,6 +694,7 @@ async function applyRestores(picks) {
                 chars: now[r.source === 'school' ? 'charsSchool' : 'charsLibrary'] || 0,
                 mistakes: now[r.source === 'school' ? 'mistakesSchool' : 'mistakesLibrary'] || 0 } };
             await updateDoc(ref, restorePatch(cur));
+            changed.push({ uid: r.uid, date: r.date, source: r.source, added: Math.max(0, r.runs.seconds - cur.stored.seconds) });
             if (!stamped.has(r.uid) || stamped.get(r.uid) < r.date) stamped.set(r.uid, r.date);
             done++;
         } catch (e) { failed++; lastErr = e.message; console.warn('[teach] restore', r.key, e); }
@@ -689,7 +704,33 @@ async function applyRestores(picks) {
         try { await updateDoc(doc(db, 'users', uid), { logsChangedAt: serverTimestamp(), logsChangedDay: date }); }
         catch (e) { console.warn('[teach] restore stamp', uid, e); }
     }
-    return { done, skipped, failed, lastErr };
+    return { done, skipped, failed, lastErr, changed };
+}
+
+// ⭐ Round 174 — WHO CHANGED. Jake: "could you create a list of the names and/or IDs that changed?
+// Most of the time, it's too many to matter, but when it's only a few, it will make a big
+// difference." One row per student, from what the class view already loaded (no reads), and a
+// Copy list button (tab-separated, pastes into a spreadsheet as columns).
+function changedList(changed) {
+    if (!changed.length) return '';
+    const by = new Map();
+    for (const c of changed) {
+        if (!by.has(c.uid)) by.set(c.uid, { uid: c.uid, dates: new Set(), added: 0 });
+        const p = by.get(c.uid); p.dates.add(c.date); p.added += c.added;
+    }
+    const people = [...by.values()].map(p => {
+        const r = classRows.find(x => x.uid === p.uid) || {};
+        const k = known.get(p.uid) || {};
+        return { ...p, name: r.name || k.name || '', email: r.email || k.email || '',
+                 cls: (r.classId || k.classId) ? className(r.classId || k.classId) : '', dates: [...p.dates].sort() };
+    }).sort((a, b) => (a.name || a.uid).localeCompare(b.name || b.uid));
+    const tsv = ['Name\tEmail\tStudent ID\tClass\tDays\tAdded']
+        .concat(people.map(p => [p.name, p.email, p.uid, p.cls, p.dates.join(' '), formatTime(p.added)].join('\t'))).join('\n');
+    return { tsv, html: `<h3>Changed (${people.length} student${people.length === 1 ? '' : 's'})</h3>
+        <table id="lost-changed"><thead><tr><th>Student</th><th>Email</th><th>ID</th><th>Class</th><th>Days</th><th class="num">Added</th></tr></thead><tbody>${people.map(p => `
+        <tr><td>${studentLink(p.uid, p.name || p.uid)}</td><td>${esc(p.email)}</td><td class="src" title="${esc(p.uid)}">${esc(p.uid.slice(0, 8))}</td>
+            <td>${esc(p.cls)}</td><td>${p.dates.map(dayLabel).join(', ')}</td><td class="num">${formatTime(p.added)}</td></tr>`).join('')}
+        </tbody></table><div class="bar"><button id="lost-copy">Copy list</button> <span class="src" id="lost-copy-msg">paste into a spreadsheet: name, email, ID, class, days, added</span></div>` };
 }
 
 function exportCsv() {
